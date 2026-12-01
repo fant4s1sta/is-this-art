@@ -168,9 +168,7 @@ function Lobby({
         {host ? (
           <button
             className="action"
-            disabled={
-              !online || room.players.filter((p) => p.online).length < 2
-            }
+            disabled={!online}
             onClick={() => command("start")}
           >
             开始作画

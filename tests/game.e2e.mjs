@@ -36,7 +36,7 @@ test(
     const host = await player("房主");
     const start = host.getByRole("button", { name: /开始作画/ });
     await start.waitFor();
-    assert.equal(await start.isDisabled(), true);
+    assert.equal(await start.isEnabled(), true);
     await host
       .context()
       .grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -149,3 +149,33 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test("solo player can draw, watch the replay, receive a score and play again", { timeout: 100000 }, async (t) => {
+  const url = await launchGame(t);
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_PATH ? undefined : "chrome",
+    executablePath: process.env.CHROME_PATH,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  await page.goto(url);
+  await page.getByLabel("画家艺名").fill("独自作画");
+  await page.getByRole("button", { name: "创建房间" }).tap();
+  await page.getByRole("button", { name: "开始作画" }).tap();
+  const board = page.getByLabel("我的画布");
+  await board.waitFor();
+  const blank = await image(board);
+  await stroke(page, 0.5, 1);
+  const drawing = await image(board);
+  assert.notEqual(drawing, blank);
+  const expected = await drawnScore(page);
+  await page.locator(".film canvas").waitFor({ timeout: 65000 });
+  await waitForImage(page.locator(".film canvas"), drawing);
+  await page.getByRole("heading", { name: "最终排名" }).waitFor();
+  const rows = page.locator(".rank-row");
+  assert.equal(await rows.count(), 1);
+  assert.equal(Number(await rows.locator("strong").innerText()), expected);
+  await page.getByRole("button", { name: /再画一局/ }).tap();
+  await board.waitFor();
+  await waitForImage(board, blank);
+});

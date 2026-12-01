@@ -313,15 +313,6 @@ func command(r *Room, p *Player, m Message) error {
 		if host(r) != p || (r.Phase != "lobby" && r.Phase != "results") {
 			return errors.New("当前无法开始比赛")
 		}
-		online := 0
-		for _, v := range r.Players {
-			if v.Online {
-				online++
-			}
-		}
-		if online < 2 {
-			return errors.New("至少需要两人在线")
-		}
 		if err := record(Event{Kind: "start", Room: r.Code, At: now, Art: nextArt(r)}); err != nil {
 			return err
 		}
