@@ -66,6 +66,8 @@ test(
     await start.tap();
     await Promise.all(peers.map((p) => p.getByLabel("我的画布").waitFor()));
     const board = host.getByLabel("我的画布");
+    const subjectName = page => page.locator(".reference").evaluate(el => el.getAttribute("aria-label") || el.getAttribute("alt"));
+    const firstSubject = await subjectName(host);
     const blank = await image(board);
     for (const [i, tool] of [
       "画笔",
@@ -139,7 +141,9 @@ test(
     await host.getByRole("button", { name: /再画一局/ }).tap();
     for (const p of [host, guest]) {
       await p.getByLabel("我的画布").waitFor();
-      await p.getByRole("img", { name: /呐喊的冰淇淋/ }).waitFor();
+      await p.getByRole("img", { name: /^原作/ }).waitFor();
+      assert.notEqual(await subjectName(p), firstSubject);
+      assert.equal(await subjectName(p), await subjectName(host));
       await waitForImage(p.getByLabel("我的画布"), blank);
     }
     assert.deepEqual(errors, []);

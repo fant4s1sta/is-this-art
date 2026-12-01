@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/gorilla/websocket"
 	"log"
+	randv2 "math/rand/v2"
 	"net/http"
 	"os"
 	"strings"
@@ -39,12 +40,13 @@ type Player struct {
 	peer     *peer
 }
 type Room struct {
-	Code    string    `json:"code"`
-	Phase   string    `json:"phase"`
-	Round   int       `json:"round"`
-	Art     string    `json:"art"`
-	Start   int64     `json:"start"`
-	Players []*Player `json:"players"`
+	playedArt map[string]bool
+	Code      string    `json:"code"`
+	Phase     string    `json:"phase"`
+	Round     int       `json:"round"`
+	Art       string    `json:"art"`
+	Start     int64     `json:"start"`
+	Players   []*Player `json:"players"`
 }
 type peer struct {
 	ws  *websocket.Conn
@@ -103,6 +105,26 @@ func find(r *Room, id string) *Player {
 	}
 	return nil
 }
+
+// Draw uniformly from this room's unplayed subjects. Only applying a
+// persisted start event consumes a subject, including during journal replay.
+func nextArt(r *Room) string {
+	choices := make([]string, 0, len(subjectsOrder))
+	for _, id := range subjectsOrder {
+		if !r.playedArt[id] {
+			choices = append(choices, id)
+		}
+	}
+	if len(choices) == 0 {
+		for _, id := range subjectsOrder {
+			if len(subjectsOrder) == 1 || id != r.Art {
+				choices = append(choices, id)
+			}
+		}
+	}
+	return choices[randv2.IntN(len(choices))]
+}
+
 func apply(e Event) {
 	r := rooms[e.Room]
 	if r == nil {
@@ -146,6 +168,11 @@ func apply(e Event) {
 		if r.Art == "" {
 			r.Art = pngSubjects[(r.Round-1)%len(pngSubjects)]
 		}
+		// A repeated ID marks the start of the next cycle.
+		if r.playedArt == nil || r.playedArt[r.Art] {
+			r.playedArt = make(map[string]bool)
+		}
+		r.playedArt[r.Art] = true
 		for _, p := range r.Players {
 			p.Marks = nil
 			p.Seq = 0
@@ -295,7 +322,7 @@ func command(r *Room, p *Player, m Message) error {
 		if online < 2 {
 			return errors.New("至少需要两人在线")
 		}
-		if err := record(Event{Kind: "start", Room: r.Code, At: now, Art: subjectsOrder[r.Round%len(subjectsOrder)]}); err != nil {
+		if err := record(Event{Kind: "start", Room: r.Code, At: now, Art: nextArt(r)}); err != nil {
 			return err
 		}
 		timer(r)
