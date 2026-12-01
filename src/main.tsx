@@ -5,7 +5,7 @@ import { W, H, palette, blank, stamp, redraw } from "./paint";
 import type { Mark } from "./paint";
 import { useGame, enter, command, add, flush, myMarks, now } from "./session";
 import type { Room } from "./session";
-import { reference } from "./score";
+import { reference, strokeArt, drawReference } from "./score";
 import "./style.css";
 
 const artNames: Record<string, string> = {
@@ -26,6 +26,14 @@ const colorNames = [
   "纸白",
 ];
 function Art({ art }: { art: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const drawing = strokeArt.get(art);
+  useEffect(() => {
+    if (!drawing || !canvas.current) return;
+    const image = drawReference(art);
+    if (image) canvas.current.getContext("2d")?.putImageData(image, 0, 0);
+  }, [art, drawing]);
+  if (drawing) return <canvas className="reference" width={W} height={H} ref={canvas} role="img" aria-label={"原作 · " + drawing.name} />;
   return (
     <img
       className="reference"
@@ -433,10 +441,10 @@ function Results({
   const artist = room.players[slot],
     within = time % 7000,
     reveal = within >= 5000;
-  const order = [...room.players].sort((a, b) => b.fg + b.bg - (a.fg + a.bg));
-  const points = (p: (typeof order)[number]) => ((p.fg + p.bg) / 10).toFixed(1);
+  const order = [...room.players].sort((a, b) => b.score - a.score);
+  const points = (p: (typeof order)[number]) => (p.score / 10).toFixed(1);
   const position = (p: (typeof order)[number]) =>
-    1 + order.findIndex((q) => q.fg + q.bg === p.fg + p.bg);
+    1 + order.findIndex((q) => q.score === p.score);
   const self = order.find((p) => p.id === id)!;
   return (
     <>
@@ -460,7 +468,7 @@ function Results({
           </div>
           <div className="rank-title">
             <b>全员成绩</b>
-            <small>主体 70 分 · 背景 30 分</small>
+            <small>满分 100 分</small>
           </div>
           <div id="ranklist">
             {order.map((p) => (
@@ -472,9 +480,6 @@ function Results({
                 <Thumb marks={films[p.id] ?? empty} time={60000} />
                 <div>
                   <b>{p.name}</b>
-                  <small>
-                    主体 {p.fg / 10} · 背景 {p.bg / 10}
-                  </small>
                 </div>
                 <strong>{points(p)}</strong>
               </div>
@@ -506,10 +511,6 @@ function Results({
                 <>
                   <small>打分奇亮牌</small>
                   <strong>{points(artist)} 分</strong>
-                  <small>
-                    主体 {(artist.fg / 10).toFixed(1)}　背景{" "}
-                    {(artist.bg / 10).toFixed(1)}
-                  </small>
                 </>
               ) : (
                 <>

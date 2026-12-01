@@ -75,10 +75,10 @@ test(
       "橡皮",
     ].entries()) {
       await host.getByRole("button", { name: new RegExp(tool) }).tap();
-      await stroke(host, 0.29 + i * 0.09, "梨黄");
+      await stroke(host, 0.29 + i * 0.09, 1);
     }
     await host.getByRole("button", { name: /撤销一笔/ }).tap();
-    await stroke(guest, 0.25, "深绿");
+    await stroke(guest, 0.25, 0);
     for (const p of peers.slice(2)) await p.getByLabel("我的画布").tap();
     await host.waitForFunction(
       (png) => document.querySelector("canvas.board").toDataURL() !== png,
@@ -139,7 +139,7 @@ test(
     await host.getByRole("button", { name: /再画一局/ }).tap();
     for (const p of [host, guest]) {
       await p.getByLabel("我的画布").waitFor();
-      await p.getByRole("img", { name: /橘猫/ }).waitFor();
+      await p.getByRole("img", { name: /呐喊的冰淇淋/ }).waitFor();
       await waitForImage(p.getByLabel("我的画布"), blank);
     }
     assert.deepEqual(errors, []);

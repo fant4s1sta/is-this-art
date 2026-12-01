@@ -17,6 +17,7 @@ import (
 
 type Event struct {
 	Kind, Room, Token, Name, ID string
+	Art                         string `json:",omitempty"`
 	At                          int64
 	Marks                       []Mark
 	Seq                         int
@@ -31,8 +32,7 @@ type Player struct {
 	Name     string `json:"name"`
 	Online   bool   `json:"online"`
 	Departed bool   `json:"departed,omitempty"`
-	FG       int    `json:"fg"`
-	BG       int    `json:"bg"`
+	Score    int    `json:"score"`
 	Token    string `json:"-"`
 	Marks    []Mark `json:"-"`
 	Seq      int    `json:"-"`
@@ -142,12 +142,14 @@ func apply(e Event) {
 		r.Round++
 		r.Start = e.At
 		r.Phase = "draw"
-		r.Art = subjectsOrder[(r.Round-1)%len(subjectsOrder)]
+		r.Art = e.Art
+		if r.Art == "" {
+			r.Art = pngSubjects[(r.Round-1)%len(pngSubjects)]
+		}
 		for _, p := range r.Players {
 			p.Marks = nil
 			p.Seq = 0
-			p.FG = 0
-			p.BG = 0
+			p.Score = 0
 		}
 	case "ink":
 		p := find(r, e.ID)
@@ -202,19 +204,16 @@ func finish(code string, round int) {
 	pic := subjects[r.Art]
 	mu.Unlock()
 	scoring <- struct{}{}
-	scores := map[string][2]int{}
+	scores := map[string]int{}
 	for id, marks := range lines {
-		a, b := score(marks, pic)
-		scores[id] = [2]int{a, b}
+		scores[id] = score(marks, pic)
 	}
 	<-scoring
 	mu.Lock()
 	defer mu.Unlock()
 	r.Phase = "results"
 	for _, p := range r.Players {
-		v := scores[p.ID]
-		p.FG = v[0]
-		p.BG = v[1]
+		p.Score = scores[p.ID]
 	}
 	film := films(r)
 	for _, p := range r.Players {
@@ -296,7 +295,7 @@ func command(r *Room, p *Player, m Message) error {
 		if online < 2 {
 			return errors.New("至少需要两人在线")
 		}
-		if err := record(Event{Kind: "start", Room: r.Code, At: now}); err != nil {
+		if err := record(Event{Kind: "start", Room: r.Code, At: now, Art: subjectsOrder[r.Round%len(subjectsOrder)]}); err != nil {
 			return err
 		}
 		timer(r)

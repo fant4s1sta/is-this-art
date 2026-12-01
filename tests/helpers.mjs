@@ -63,8 +63,8 @@ export async function waitForImage(canvas, expected) {
     ],
   );
 }
-export async function stroke(page, y, color) {
-  await page.getByRole("button", { name: color, exact: true }).tap();
+export async function stroke(page, y, swatchIndex) {
+  await page.locator(".swatch").nth(swatchIndex).tap();
   const board = page.getByLabel("我的画布");
   await board.scrollIntoViewIfNeeded();
   const box = await board.boundingBox();
@@ -90,14 +90,12 @@ export async function stroke(page, y, color) {
   }
 }
 
-// Independent expected score for the displayed canvas, using the scoring mask.
+// Independent expected score for the displayed canvas.
 export async function drawnScore(page) {
   return page.evaluate(async () => {
     const board = document.querySelector("canvas.board");
     const original = document.querySelector(".reference");
-    const mask = new Image();
-    mask.src = original.src.replace(/\.png$/, "-mask.png");
-    await mask.decode();
+    if (original instanceof HTMLImageElement) await original.decode();
     const pixels = (image) => {
       const surface = document.createElement("canvas");
       surface.width = board.width;
@@ -106,73 +104,18 @@ export async function drawnScore(page) {
       ctx.drawImage(image, 0, 0);
       return ctx.getImageData(0, 0, surface.width, surface.height).data;
     };
-    const ink = pixels(board),
-      target = pixels(original),
-      regions = pixels(mask);
-    const features = (data, i) => {
-      const values = [data[i], data[i + 1], data[i + 2]];
-      if (values[0] === 255 && values[1] === 253 && values[2] === 245)
-        return null;
-      const low = Math.min(...values),
-        span = Math.max(24, Math.max(...values) - low);
-      return values.concat(
-        values.map((v) => Math.floor((96 * (v - low)) / span)),
-      );
-    };
-    const reference = [],
-      painted = [],
-      area = [0, 0],
-      required = [0, 0];
+    const ink = pixels(board), target = pixels(original);
+    const isPaper = (data, i) =>
+      data[i] === 255 && data[i + 1] === 253 && data[i + 2] === 245;
+    let count = 0, credit = 0;
     for (let i = 0; i < ink.length; i += 4) {
-      const r = regions[i] > 127 ? 0 : 1;
-      const index = i / 4;
-      reference.push(features(target, i));
-      area[r]++;
-      if (reference[index]) required[r]++;
-      const color = features(ink, i);
-      if (color)
-        painted.push({
-          x: index % board.width,
-          y: Math.floor(index / board.width),
-          r,
-          color,
-        });
+      const blank = isPaper(ink, i), expectedBlank = isPaper(target, i);
+      if (blank && expectedBlank) continue;
+      count++;
+      if (blank || expectedBlank) continue;
+      const difference = Math.max(...[0, 1, 2].map(k => Math.abs(ink[i+k] - target[i+k])));
+      credit += 255 - difference;
     }
-    let best = 0;
-    for (let dy = -3; dy <= 3; dy++)
-      for (let dx = -5; dx <= 5; dx++) {
-        const count = [...required],
-          credit = [0, 0];
-        for (const { x, y, r: source, color } of painted) {
-          const tx = x - dx,
-            ty = y - dy;
-          if (tx < 0 || ty < 0 || tx >= board.width || ty >= board.height) {
-            count[source]++;
-            continue;
-          }
-          const index = ty * board.width + tx,
-            r = regions[index * 4] > 127 ? 0 : 1;
-          const original = reference[index];
-          if (!original) {
-            count[r]++;
-            continue;
-          }
-          let distance = 0;
-          for (let k = 0; k < 6; k++)
-            distance = Math.max(distance, Math.abs(color[k] - original[k]));
-          credit[r] += Math.max(0, 64 - distance);
-        }
-        const fraction = credit.map((v, r) =>
-          count[r] ? v / (64 * count[r]) : 0,
-        );
-        for (const r of [0, 1])
-          if (!required[r] && area[r])
-            fraction[r] = fraction[1 - r] * Math.max(0, 1 - count[r] / area[r]);
-        best = Math.max(
-          best,
-          Math.round(700 * fraction[0]) + Math.round(300 * fraction[1]),
-        );
-      }
-    return best / 10;
+    return count ? Math.round(1000 * credit / (255 * count)) / 10 : 0;
   });
 }

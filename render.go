@@ -1,10 +1,14 @@
 package main
 
 import (
+	_ "embed"
+	"encoding/json"
 	"image"
 	"image/png"
 	"math"
 	"os"
+	"sort"
+	"strconv"
 )
 
 const width, height = 200, 120
@@ -23,13 +27,69 @@ type Mark struct {
 	Begin bool `json:"begin,omitempty"`
 	Time  int  `json:"t"`
 }
-type Picture struct {
-	target     []rgb
-	foreground []bool
+
+var subjects = map[string][]rgb{}
+var pngSubjects = []string{"pears", "cat", "cap"}
+var subjectsOrder []string
+
+//go:embed art/drawings.json
+var drawingCatalog []byte
+
+type Drawing struct {
+	ID     string
+	Layers []struct {
+		Fill   string
+		Points [][2]int
+	}
+	Strokes []struct {
+		Color, Size int
+		Points      [][2]int
+	}
 }
 
-var subjects = map[string]Picture{}
-var subjectsOrder = []string{"pears", "cat", "cap"}
+func (d Drawing) marks() []Mark {
+	var marks []Mark
+	for _, stroke := range d.Strokes {
+		for i, point := range stroke.Points {
+			m := Mark{X: point[0], Y: point[1], Color: stroke.Color, Size: stroke.Size, Begin: i == 0}
+			if !valid(m) {
+				panic("invalid drawing: " + d.ID)
+			}
+			marks = append(marks, m)
+		}
+	}
+	return marks
+}
+
+// Sample polygon interiors at pixel centers using the even-odd fill rule.
+func (d Drawing) pixels() []rgb {
+	pixels := renderMarks(nil)
+	for _, layer := range d.Layers {
+		value, err := strconv.ParseUint(layer.Fill, 16, 24)
+		if err != nil || len(layer.Points) < 3 {
+			panic("invalid layer in " + d.ID)
+		}
+		color := rgb{int(value >> 16), int(value >> 8 & 255), int(value & 255)}
+		for y := 0; y < height; y++ {
+			line := float64(y) + 0.5
+			var cuts []float64
+			prev := layer.Points[len(layer.Points)-1]
+			for _, next := range layer.Points {
+				if (prev[1] > y) != (next[1] > y) {
+					cuts = append(cuts, float64(prev[0])+(line-float64(prev[1]))*float64(next[0]-prev[0])/float64(next[1]-prev[1]))
+				}
+				prev = next
+			}
+			sort.Float64s(cuts)
+			for i := 0; i+1 < len(cuts); i += 2 {
+				for x := max(0, int(math.Ceil(cuts[i]-0.5))); x < min(width, int(math.Ceil(cuts[i+1]-0.5))); x++ {
+					pixels[y*width+x] = color
+				}
+			}
+		}
+	}
+	return paintMarks(d.marks(), pixels)
+}
 
 func readPNG(path string) image.Image {
 	f, e := os.Open(path)
@@ -44,25 +104,43 @@ func readPNG(path string) image.Image {
 	return im
 }
 func loadPictures() {
-	for _, id := range subjectsOrder {
+	subjectsOrder = []string{}
+	for _, id := range pngSubjects {
 		im := readPNG("public/art/" + id + ".png")
-		mask := readPNG("public/art/" + id + "-mask.png")
-		p := Picture{}
+		p := make([]rgb, 0, width*height)
 		for y := 0; y < height; y++ {
 			for x := 0; x < width; x++ {
 				r, g, b, _ := im.At(x, y).RGBA()
-				m, _, _, _ := mask.At(x, y).RGBA()
-				p.target = append(p.target, rgb{int(r >> 8), int(g >> 8), int(b >> 8)})
-				p.foreground = append(p.foreground, m > 32767)
+				p = append(p, rgb{int(r >> 8), int(g >> 8), int(b >> 8)})
 			}
 		}
 		subjects[id] = p
 	}
+	var drawings []Drawing
+	if err := json.Unmarshal(drawingCatalog, &drawings); err != nil {
+		panic(err)
+	}
+	for _, d := range drawings {
+		subjects[d.ID] = d.pixels()
+		subjectsOrder = append(subjectsOrder, d.ID)
+	}
+	subjectsOrder = append(subjectsOrder, pngSubjects...)
 }
 func valid(m Mark) bool {
 	return m.Tool >= 0 && m.Tool <= 5 && m.Color >= 0 && m.Color < len(palette)+0x1000000 && m.X >= 0 && m.X < width && m.Y >= 0 && m.Y < height && (m.Size == 2 || m.Size == 5 || m.Size == 10)
 }
-func score(marks []Mark, pic Picture) (int, int) {
+func score(marks []Mark, target []rgb) int {
+	return pixelScore(renderMarks(marks), target)
+}
+
+func renderMarks(marks []Mark) []rgb {
+	pixels := make([]rgb, width*height)
+	for i := range pixels {
+		pixels[i] = paper
+	}
+	return paintMarks(marks, pixels)
+}
+func paintMarks(marks []Mark, pixels []rgb) []rgb {
 	var groups [][]int
 	for i, m := range marks {
 		if m.Tool == 5 {
@@ -76,10 +154,6 @@ func score(marks []Mark, pic Picture) (int, int) {
 		}
 		g := len(groups) - 1
 		groups[g] = append(groups[g], i)
-	}
-	pixels := make([]rgb, width*height)
-	for i := range pixels {
-		pixels[i] = paper
 	}
 	for _, group := range groups {
 		for j, index := range group {
@@ -127,100 +201,27 @@ func score(marks []Mark, pic Picture) (int, int) {
 			}
 		}
 	}
-	return alignedScore(pixels, pic)
+	return pixels
 }
 
-// colorSample separates absolute channel values from relative color (hue and
-// saturation). The floor keeps near-neutral colors from amplifying RGB noise.
-type colorSample struct {
-	value  rgb
-	chroma rgb
-}
-
-const matchLimit = 64
-
-func sampleColor(c rgb) colorSample {
-	low := min(c[0], c[1], c[2])
-	span := max(24, max(c[0], c[1], c[2])-low)
-	var chroma rgb
-	for i := range c {
-		chroma[i] = 96 * (c[i] - low) / span
-	}
-	return colorSample{c, chroma}
-}
-
-func matchCredit(a, b colorSample) int {
-	d := 0
-	for i := range a.value {
-		d = max(d, abs(a.value[i]-b.value[i]), abs(a.chroma[i]-b.chroma[i]))
-	}
-	return max(0, matchLimit-d)
-}
-
-// Only a single translation is allowed. Compare on the union of painted
-// areas: shared blank paper cannot inflate a sparse sketch's score.
-func alignedScore(pixels []rgb, pic Picture) (int, int) {
-	target := make([]colorSample, len(pixels))
-	ink := make([]colorSample, len(pixels))
-	var area, paintedTarget [2]int
-	region := make([]int, len(pixels))
-	for i, c := range pixels {
-		target[i], ink[i] = sampleColor(pic.target[i]), sampleColor(c)
-		if !pic.foreground[i] {
-			region[i] = 1
+// Compare ink at the same coordinates. Shared bare paper earns no credit.
+func pixelScore(pixels, target []rgb) int {
+	count, credit := 0, 0
+	for i, actual := range pixels {
+		expected := target[i]
+		if actual == paper && expected == paper {
+			continue
 		}
-		r := region[i]
-		area[r]++
-		if pic.target[i] != paper {
-			paintedTarget[r]++
+		count++
+		if actual != paper && expected != paper {
+			distance := max(abs(actual[0]-expected[0]), abs(actual[1]-expected[1]), abs(actual[2]-expected[2]))
+			credit += 255 - distance
 		}
 	}
-	bestFG, bestBG, bestDistance := 0, 0, 0
-	for dy := -3; dy <= 3; dy++ {
-		for dx := -5; dx <= 5; dx++ {
-			count := paintedTarget
-			var credit [2]int
-			for y := 0; y < height; y++ {
-				for x := 0; x < width; x++ {
-					j := y*width + x
-					if pixels[j] == paper {
-						continue
-					}
-					tx, ty := x-dx, y-dy
-					if tx < 0 || tx >= width || ty < 0 || ty >= height {
-						count[region[j]]++ // Edge ink still counts if alignment moves it outside.
-						continue
-					}
-					i := ty*width + tx
-					r := region[i]
-					if pic.target[i] == paper {
-						count[r]++
-						continue
-					}
-					credit[r] += matchCredit(target[i], ink[j])
-				}
-			}
-			var fraction [2]float64
-			for r, n := range count {
-				if n > 0 {
-					fraction[r] = float64(credit[r]) / float64(matchLimit*n)
-				}
-			}
-			// A region intended to be blank earns credit in proportion to the
-			// other region's match and the fraction of paper left clean.
-			for r, n := range paintedTarget {
-				if n == 0 && area[r] > 0 {
-					fraction[r] = fraction[1-r] * max(0, 1-float64(count[r])/float64(area[r]))
-				}
-			}
-			fg, bg := int(math.Round(700*fraction[0])), int(math.Round(300*fraction[1]))
-			distance := dx*dx + dy*dy
-			if fg+bg > bestFG+bestBG || (fg+bg == bestFG+bestBG && distance < bestDistance) {
-				bestFG, bestBG, bestDistance = fg, bg, distance
-			}
-		}
+	if count == 0 {
+		return 0
 	}
-	return bestFG, bestBG
+	return int(math.Round(1000 * float64(credit) / float64(255*count)))
 }
 
 func abs(v int) int {

@@ -5,8 +5,7 @@ export type Player = {
   name: string;
   online: boolean;
   departed?: boolean;
-  fg: number;
-  bg: number;
+  score: number;
 };
 export type Room = {
   code: string;

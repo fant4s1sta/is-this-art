@@ -1,13 +1,47 @@
-import { H, W, palette } from "./paint";
+import { H, W, palette, redraw, blank } from "./paint";
+
+import drawings from "../art/drawings.json";
+
+export const strokeArt = new Map(drawings.map(d => [d.id, d]));
+export function drawReference(id: string) {
+  const drawing = strokeArt.get(id);
+  if (!drawing) return;
+  const base = blank();
+  for (const layer of drawing.layers ?? []) {
+    const color = parseInt(layer.fill, 16);
+    const rgba = [color >> 16, (color >> 8) & 255, color & 255, 255];
+    for (let y = 0; y < H; y++) {
+      const cuts: number[] = [];
+      let prev = layer.points[layer.points.length - 1];
+      for (const next of layer.points) {
+        if ((prev[1] > y) !== (next[1] > y)) {
+          cuts.push(prev[0] + (y + 0.5 - prev[1]) * (next[0] - prev[0]) / (next[1] - prev[1]));
+        }
+        prev = next;
+      }
+      cuts.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < cuts.length; i += 2) {
+        const end = Math.min(W, Math.ceil(cuts[i + 1] - 0.5));
+        for (let x = Math.max(0, Math.ceil(cuts[i] - 0.5)); x < end; x++)
+          base.data.set(rgba, (y * W + x) * 4);
+      }
+    }
+  }
+  return redraw(drawing.strokes.flatMap(({color, size, points}) =>
+    points.map(([x, y], i) => ({x, y, color, size, tool: 0, t: 0, begin: i === 0}))
+  ), base);
+}
 
 type Reference = {
   target: Uint8ClampedArray;
   colors: number[];
 };
 const cache = new Map<string, Promise<Reference>>();
-async function readPixels(path: string) {
+async function readPixels(id: string) {
+  const drawing = drawReference(id);
+  if (drawing) return drawing.data;
   const image = new Image();
-  image.src = path;
+  image.src = "/art/" + id + ".png";
   await image.decode();
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -19,7 +53,7 @@ async function readPixels(path: string) {
 export function reference(id: string) {
   let result = cache.get(id);
   if (!result) {
-    result = readPixels("/art/" + id + ".png").then(target => {
+    result = readPixels(id).then(target => {
       // Show the dominant distinct colors. The eyedropper still reaches every pixel.
       const frequency = new Map<number, number>();
       for (let i = 0; i < target.length; i += 4) {

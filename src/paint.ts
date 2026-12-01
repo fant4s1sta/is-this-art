@@ -60,7 +60,7 @@ export function stamp(
       }
   }
 }
-export function redraw(marks: Mark[]) {
+export function redraw(marks: Mark[], im = blank()) {
   const groups: number[][] = [];
   marks.forEach((m, i) => {
     if (m.tool === 5) {
@@ -70,7 +70,6 @@ export function redraw(marks: Mark[]) {
     if (m.begin || !groups.length) groups.push([]);
     groups[groups.length - 1].push(i);
   });
-  const im = blank();
   for (const group of groups)
     group.forEach((i, j) =>
       stamp(im, marks[i], j ? marks[group[j - 1]] : undefined, i),

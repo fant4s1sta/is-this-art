@@ -121,7 +121,7 @@ async function scenario(browser, url, mode) {
     await host.getByRole("button", { name: /开始作画/ }).tap();
     await guest.getByLabel("我的画布").waitFor();
     await guest.getByLabel("笔刷粗细").selectOption("10");
-    await stroke(guest, 0.2, "深绿");
+    await stroke(guest, 0.2, 0);
     let base = await sample(guest);
     await until(
       () =>
@@ -139,7 +139,7 @@ async function scenario(browser, url, mode) {
     if (mode === "partial") {
       // Keep the same finger down across the disconnect. The first half
       // must survive even though the server never receives the second half.
-      await guest.getByRole("button", { name: "梨黄", exact: true }).tap();
+      await guest.locator(".swatch").nth(1).tap();
       const board = guest.getByLabel("我的画布");
       await board.scrollIntoViewIfNeeded();
       const box = await board.boundingBox();
@@ -168,7 +168,7 @@ async function scenario(browser, url, mode) {
       } finally {
         await cdp.detach();
       }
-    } else await stroke(guest, 0.64, "梨黄");
+    } else await stroke(guest, 0.64, 1);
     const local = await sample(guest);
     assert.notEqual(base.png, local.png);
     assert.notEqual(base.score, local.score);
