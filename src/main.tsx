@@ -1,0 +1,574 @@
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent as PenEvent } from "react";
+import { createRoot } from "react-dom/client";
+import { W, H, palette, blank, stamp, redraw } from "./paint";
+import type { Mark } from "./paint";
+import { useGame, enter, command, add, flush, myMarks, now } from "./session";
+import type { Room } from "./session";
+import { reference } from "./score";
+import "./style.css";
+
+const artNames: Record<string, string> = {
+  pears: "梨梨碰头会",
+  cat: "橘猫打盹",
+  cap: "小红伞",
+};
+const tools = ["画笔", "铅笔", "马克笔", "喷枪", "橡皮"];
+const icons = ["brush", "pencil", "marker", "spray", "eraser"];
+const colorNames = [
+  "深绿",
+  "砖红",
+  "梨黄",
+  "草绿",
+  "米白",
+  "深棕",
+  "粉红",
+  "纸白",
+];
+function Art({ art }: { art: string }) {
+  return (
+    <img
+      className="reference"
+      alt={"原作 · " + artNames[art]}
+      src={"/art/" + art + ".png"}
+    />
+  );
+}
+function Entry({ code, busy }: { code?: string; busy: boolean }) {
+  const [name, setName] = useState(""),
+    [room, setRoom] = useState(code || "");
+  const [joining, setJoining] = useState(Boolean(code));
+  return (
+    <section className="museum">
+      <h1>
+        <img src="/ui/logo.png" alt="这像画吗" />
+      </h1>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          enter(name.trim(), joining ? room : undefined);
+        }}
+      >
+        <label className="field">
+          画家艺名
+          <input
+            required
+            maxLength={12}
+            value={name}
+            placeholder="比如：毕加不索"
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        {joining && (
+          <div className="code">
+            <button
+              type="button"
+              className="collapse"
+              onClick={() => setJoining(false)}
+            >
+              收起
+            </button>
+            <label className="field">
+              房间号
+              <input
+                required
+                autoFocus
+                maxLength={6}
+                pattern="[A-Z0-9]{6}"
+                value={room}
+                placeholder="输入 6 位房间号"
+                onChange={(e) => setRoom(e.target.value.trim().toUpperCase())}
+              />
+            </label>
+          </div>
+        )}
+        <button
+          className="action"
+          disabled={busy || !name.trim() || (joining && room.length !== 6)}
+        >
+          {busy ? "连接中…" : joining ? "确认加入" : "创建房间"}
+        </button>
+        {!joining && (
+          <button
+            className="secondary"
+            type="button"
+            onClick={() => setJoining(true)}
+          >
+            加入房间
+          </button>
+        )}
+      </form>
+    </section>
+  );
+}
+function Top({ title, detail }: { title: string; detail?: string }) {
+  return (
+    <header>
+      <h1>{title}</h1>
+      <b>{detail}</b>
+    </header>
+  );
+}
+function Lobby({
+  room,
+  id,
+  online,
+}: {
+  room: Room;
+  id: string;
+  online: boolean;
+}) {
+  const [hint, setHint] = useState(""),
+    [confirm, setConfirm] = useState(false);
+  const host = room.players[0].id === id;
+  async function invite() {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      setHint("");
+    } catch {
+      setHint("把房间号 " + room.code + " 发给朋友即可");
+    }
+  }
+  return (
+    <>
+      <Top title="游戏大厅" detail={room.players.length + " / 16 人"} />
+      <section className="room-code">
+        <div>
+          房间号<strong>{room.code}</strong>
+          <button className="link" onClick={invite}>
+            复制邀请链接 ↗
+          </button>
+        </div>
+        <img src="/ui/lobby.webp" alt="" />
+      </section>
+      {hint && <small role="status">{hint}</small>}
+      <h2>画友签到</h2>
+      <ol className="roster">
+        {room.players.map((p, i) => (
+          <li key={p.id}>
+            <small>{String(i + 1).padStart(2, "0")}</small>
+            <b>
+              {p.name}
+              {i === 0 ? " · 房主" : ""}
+              {p.online ? "" : " · 离线"}
+            </b>
+            <img alt="" src={"/ui/" + icons[i % icons.length] + ".png"} />
+          </li>
+        ))}
+      </ol>
+      <footer>
+        {host ? (
+          <button
+            className="action"
+            disabled={
+              !online || room.players.filter((p) => p.online).length < 2
+            }
+            onClick={() => command("start")}
+          >
+            开始作画
+          </button>
+        ) : (
+          <p>等待房主开始作画…</p>
+        )}
+        <button
+          className="secondary"
+          disabled={!online}
+          onClick={() => (host ? setConfirm(true) : command("leave"))}
+        >
+          {host ? "离开并解散房间" : "离开房间"}
+        </button>
+      </footer>
+      {confirm && (
+        <div className="veil">
+          <section role="alertdialog" aria-label="解散房间">
+            <h2>解散房间？</h2>
+            <p>所有画友都会回到首页。</p>
+            <button className="action" onClick={() => command("leave")}>
+              确认解散
+            </button>
+            <button className="secondary" onClick={() => setConfirm(false)}>
+              留在房间
+            </button>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+function Board({ room, online }: { room: Room; online: boolean }) {
+  const [tool, toolSet] = useState(0),
+    [color, colorSet] = useState(2),
+    [size, sizeSet] = useState(5),
+    [seconds, setSeconds] = useState(60);
+  const canvas = useRef<HTMLCanvasElement>(null),
+    bitmap = useRef<ImageData | null>(null),
+    pointer = useRef<number | null>(null),
+    frame = useRef(0);
+  const [colors, setColors] = useState<number[]>([]);
+  const [picking, setPicking] = useState(false);
+  useEffect(() => {
+    let active = true;
+    reference(room.art).then(ref => {
+      if (active) setColors(ref.colors);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [room.art]);
+  const paint = () => {
+    if (!frame.current)
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        if (bitmap.current)
+          canvas.current?.getContext("2d")?.putImageData(bitmap.current, 0, 0);
+      });
+  };
+  useEffect(() => {
+    bitmap.current = redraw(myMarks());
+    paint();
+    return () => {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    };
+  }, [online, room.round]);
+  useEffect(() => {
+    const tick = () =>
+      setSeconds(Math.max(0, Math.ceil((room.start + 60000 - now()) / 1000)));
+    tick();
+    const h = setInterval(tick, 100);
+    return () => clearInterval(h);
+  }, [room.start]);
+  function record(e: PenEvent<HTMLCanvasElement>, begin: boolean) {
+    if (now() >= room.start + 60000 || !bitmap.current) return;
+    const b = e.currentTarget.getBoundingClientRect();
+    const marks = myMarks(),
+      last = marks.at(-1);
+    const m: Mark = {
+      x: Math.min(
+        W - 1,
+        Math.max(0, Math.floor(((e.clientX - b.left) * W) / b.width)),
+      ),
+      y: Math.min(
+        H - 1,
+        Math.max(0, Math.floor(((e.clientY - b.top) * H) / b.height)),
+      ),
+      tool,
+      color,
+      size,
+      t: Math.max(0, now() - room.start),
+      begin,
+    };
+    if (!begin && last?.x === m.x && last.y === m.y) return;
+    stamp(bitmap.current, m, last, marks.length);
+    add(m);
+    paint();
+  }
+  function undo() {
+    if (!seconds || pointer.current !== null) return;
+    add({ x: 0, y: 0, size: 2, color: 0, tool: 5, t: now() - room.start });
+    bitmap.current = redraw(myMarks());
+    paint();
+    flush();
+  }
+  return (
+    <>
+      <Top
+        title="限时作画"
+        detail={
+          seconds === 60 ? "01:00" : "00:" + String(seconds).padStart(2, "0")
+        }
+      />
+      <button
+        className="sample-art"
+        aria-label="从原画取色"
+        disabled={!picking}
+        onClick={async (e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          const x = Math.min(
+            W - 1,
+            Math.max(0, Math.floor(((e.clientX - box.left) * W) / box.width)),
+          );
+          const y = Math.min(
+            H - 1,
+            Math.max(0, Math.floor(((e.clientY - box.top) * H) / box.height)),
+          );
+          const { target } = await reference(room.art);
+          const i = (y * W + x) * 4;
+          colorSet(
+            palette.length +
+              target[i] * 65536 +
+              target[i + 1] * 256 +
+              target[i + 2],
+          );
+          setPicking(false);
+        }}
+      >
+        <Art art={room.art} />
+      </button>
+      <canvas
+        className="board"
+        width={W}
+        height={H}
+        ref={canvas}
+        aria-label="我的画布"
+        onPointerDown={(e) => {
+          if (pointer.current !== null || !seconds) return;
+          pointer.current = e.pointerId;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          record(e, true);
+        }}
+        onPointerMove={(e) => {
+          if (pointer.current === e.pointerId) record(e, false);
+        }}
+        onLostPointerCapture={() => {
+          pointer.current = null;
+          flush();
+        }}
+      />
+      <section className="toolbox">
+        <div className="brushes">
+          {tools.map((label, i) => (
+            <button
+              key={label}
+              aria-pressed={tool === i}
+              onClick={() => toolSet(i)}
+            >
+              <img src={"/ui/" + icons[i] + ".png"} alt="" />
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="tools">
+          <span>本题色</span>
+          {colors.map((i) => (
+            <button
+              key={i}
+              aria-label={
+                colorNames[i] ??
+                "颜色 #" + (i - palette.length).toString(16).padStart(6, "0")
+              }
+              aria-pressed={color === i}
+              className={"swatch " + (color === i ? "sel" : "")}
+              style={{
+                background:
+                  palette[i] ??
+                  "#" + (i - palette.length).toString(16).padStart(6, "0"),
+              }}
+              onClick={() => colorSet(i)}
+            />
+          ))}
+        </div>
+        <div className="controls">
+          <button
+            aria-pressed={picking}
+            style={
+              color >= palette.length
+                ? {
+                    borderColor:
+                      "#" +
+                      (color - palette.length).toString(16).padStart(6, "0"),
+                  }
+                : undefined
+            }
+            onClick={() => setPicking(!picking)}
+          >
+            原画吸管
+          </button>
+          <label>
+            笔刷粗细{" "}
+            <select value={size} onChange={(e) => sizeSet(+e.target.value)}>
+              <option value="2">细</option>
+              <option value="5">中</option>
+              <option value="10">粗</option>
+            </select>
+          </label>
+          <button onClick={undo}>↶ 撤销一笔</button>
+        </div>
+      </section>
+    </>
+  );
+}
+function Thumb({ marks, time }: { marks: Mark[]; time: number }) {
+  const el = useRef<HTMLCanvasElement>(null);
+  const cache = useRef<{
+    marks: Mark[];
+    image: ImageData;
+    count: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!cache.current || cache.current.marks !== marks)
+      cache.current = { marks, image: blank(), count: 0 };
+    const c = cache.current;
+    if (c.count > 0 && marks[c.count - 1].t > time) {
+      c.count = 0;
+      c.image = blank();
+    }
+    while (c.count < marks.length && marks[c.count].t <= time) {
+      const m = marks[c.count];
+      if (m.tool === 5) c.image = redraw(marks.slice(0, c.count + 1));
+      else stamp(c.image, m, marks[c.count - 1], c.count);
+      c.count++;
+    }
+    el.current?.getContext("2d")?.putImageData(c.image, 0, 0);
+  }, [marks, time]);
+  return <canvas ref={el} width={W} height={H} />;
+}
+const empty: Mark[] = [];
+function Results({
+  room,
+  id,
+  films,
+}: {
+  room: Room;
+  id: string;
+  films: Record<string, Mark[]>;
+}) {
+  const elapsed = () => Math.max(0, now() - room.start - 60000);
+  const [time, setTime] = useState(elapsed);
+  const slot = Math.floor(time / 7000),
+    rank = slot >= room.players.length;
+  useEffect(() => {
+    if (rank) return;
+    const h = window.setInterval(() => setTime(elapsed()), 40);
+    return () => clearInterval(h);
+  }, [rank, room.start]);
+  const artist = room.players[slot],
+    within = time % 7000,
+    reveal = within >= 5000;
+  const order = [...room.players].sort((a, b) => b.fg + b.bg - (a.fg + a.bg));
+  const points = (p: (typeof order)[number]) => ((p.fg + p.bg) / 10).toFixed(1);
+  const position = (p: (typeof order)[number]) =>
+    1 + order.findIndex((q) => q.fg + q.bg === p.fg + p.bg);
+  const self = order.find((p) => p.id === id)!;
+  return (
+    <>
+      <Top
+        title={rank ? "最终排名" : reveal ? "成绩揭晓" : artist.name + " 上场"}
+        detail={
+          rank
+            ? "第 " + room.round + " 轮"
+            : "第 " + (slot + 1) + " 位 / " + room.players.length
+        }
+      />
+      {rank ? (
+        <>
+          <figure className="winner">
+            <Thumb marks={films[order[0].id] ?? empty} time={60000} />
+            <figcaption>第一名 · {order[0].name}</figcaption>
+          </figure>
+          <div id="personal">
+            <span>我的成绩 · 第 {position(self)} 名</span>
+            <b>{points(self)} 分</b>
+          </div>
+          <div className="rank-title">
+            <b>全员成绩</b>
+            <small>主体 70 分 · 背景 30 分</small>
+          </div>
+          <div id="ranklist">
+            {order.map((p) => (
+              <div
+                className={"rank-row " + (p.id === id ? "me" : "")}
+                key={p.id}
+              >
+                <span className="place">{position(p)}</span>
+                <Thumb marks={films[p.id] ?? empty} time={60000} />
+                <div>
+                  <b>{p.name}</b>
+                  <small>
+                    主体 {p.fg / 10} · 背景 {p.bg / 10}
+                  </small>
+                </div>
+                <strong>{points(p)}</strong>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <small>原画</small>
+          <Art art={room.art} />
+          <figure className="film">
+            <figcaption>{artist.name} 的作品</figcaption>
+            <Thumb
+              marks={films[artist.id] ?? empty}
+              time={Math.min(60000, within * 12)}
+            />
+          </figure>
+          <section
+            key={artist.id}
+            className={"jury " + (reveal ? "reveal" : "")}
+          >
+            <div className="judge" role="img" aria-label="打分奇歪头看画">
+              <img src="/ui/judge.png" alt="" />
+              <img src="/ui/tilt.png" alt="" />
+              <img src="/ui/blink.png" alt="" />
+            </div>
+            <div className="placard">
+              {reveal ? (
+                <>
+                  <small>打分奇亮牌</small>
+                  <strong>{points(artist)} 分</strong>
+                  <small>
+                    主体 {(artist.fg / 10).toFixed(1)}　背景{" "}
+                    {(artist.bg / 10).toFixed(1)}
+                  </small>
+                </>
+              ) : (
+                <>
+                  <small>打分奇看画中</small>
+                  <b>
+                    {
+                      [
+                        "且慢，我再瞄一眼。",
+                        "这笔，有点眼熟。",
+                        "别急，胡子还没捋完。",
+                      ][slot % 3]
+                    }
+                  </b>
+                </>
+              )}
+            </div>
+            <div className="desk">评委 · 打分奇</div>
+          </section>
+          <p>
+            {room.players[slot + 1]
+              ? "下一位　" + room.players[slot + 1].name
+              : "下一幕　最终排名"}
+          </p>
+        </>
+      )}
+      {rank && room.players.find((p) => !p.departed)?.id === id && (
+        <button className="action" onClick={() => command("start")}>
+          再画一局 →
+        </button>
+      )}
+      {rank && (
+        <button className="secondary" onClick={() => command("leave")}>
+          回到首页
+        </button>
+      )}
+    </>
+  );
+}
+function App() {
+  const g = useGame(),
+    r = g.room,
+    id = g.ticket?.id ?? "";
+  return (
+    <main className={!r ? "home" : r.phase}>
+      {g.error && (
+        <p className="notice" role="status">
+          {g.error}
+        </p>
+      )}
+      {!r ? (
+        <Entry code={g.urlCode} busy={g.busy} />
+      ) : r.phase === "lobby" ? (
+        <Lobby room={r} id={id} online={g.online} />
+      ) : r.phase === "results" ? (
+        <Results room={r} id={id} films={g.films} />
+      ) : (
+        <Board key={r.round} room={r} online={g.online} />
+      )}
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

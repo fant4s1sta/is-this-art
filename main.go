@@ -1,0 +1,435 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"github.com/gorilla/websocket"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+type Event struct {
+	Kind, Room, Token, Name, ID string
+	At                          int64
+	Marks                       []Mark
+	Seq                         int
+}
+type Message struct {
+	Type, Room, Name, Token string
+	Round, Seq              int
+	Marks                   []Mark
+}
+type Player struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Online   bool   `json:"online"`
+	Departed bool   `json:"departed,omitempty"`
+	FG       int    `json:"fg"`
+	BG       int    `json:"bg"`
+	Token    string `json:"-"`
+	Marks    []Mark `json:"-"`
+	Seq      int    `json:"-"`
+	peer     *peer
+}
+type Room struct {
+	Code    string    `json:"code"`
+	Phase   string    `json:"phase"`
+	Round   int       `json:"round"`
+	Art     string    `json:"art"`
+	Start   int64     `json:"start"`
+	Players []*Player `json:"players"`
+}
+type peer struct {
+	ws  *websocket.Conn
+	out chan []byte
+}
+
+func (p *peer) send(v any) {
+	b, _ := json.Marshal(v)
+	select {
+	case p.out <- b:
+	default:
+		p.ws.Close()
+	}
+}
+func (p *peer) writer() {
+	tick := time.NewTicker(20 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case b, ok := <-p.out:
+			if !ok {
+				return
+			}
+			p.ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if p.ws.WriteMessage(1, b) != nil {
+				p.ws.Close()
+				return
+			}
+		case <-tick.C:
+			if p.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)) != nil {
+				return
+			}
+		}
+	}
+}
+
+var mu sync.Mutex
+var rooms = map[string]*Room{}
+var store *journal
+var scoring = make(chan struct{}, 4)
+
+const duration = 60000
+
+func token(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return strings.ToUpper(hex.EncodeToString(b))
+}
+func find(r *Room, id string) *Player {
+	for _, p := range r.Players {
+		if p.ID == id {
+			return p
+		}
+	}
+	return nil
+}
+func apply(e Event) {
+	r := rooms[e.Room]
+	if r == nil {
+		r = &Room{Code: e.Room, Phase: "lobby", Art: "pears"}
+		rooms[e.Room] = r
+	}
+	switch e.Kind {
+	case "join":
+		r.Players = append(r.Players, &Player{ID: e.ID, Token: e.Token, Name: e.Name})
+	case "dissolve":
+		delete(rooms, e.Room)
+	case "depart":
+		p := find(r, e.ID)
+		p.Departed = true
+		p.Online = false
+		if host(r) == nil {
+			delete(rooms, e.Room)
+		}
+	case "leave":
+		for i, p := range r.Players {
+			if p.ID == e.ID {
+				r.Players = append(r.Players[:i], r.Players[i+1:]...)
+				break
+			}
+		}
+		if len(r.Players) == 0 {
+			delete(rooms, e.Room)
+		}
+	case "start":
+		remaining := make([]*Player, 0, len(r.Players))
+		for _, p := range r.Players {
+			if !p.Departed {
+				remaining = append(remaining, p)
+			}
+		}
+		r.Players = remaining
+		r.Round++
+		r.Start = e.At
+		r.Phase = "draw"
+		r.Art = subjectsOrder[(r.Round-1)%len(subjectsOrder)]
+		for _, p := range r.Players {
+			p.Marks = nil
+			p.Seq = 0
+			p.FG = 0
+			p.BG = 0
+		}
+	case "ink":
+		p := find(r, e.ID)
+		p.Marks = append(p.Marks, e.Marks...)
+		p.Seq = e.Seq
+	}
+}
+func host(r *Room) *Player {
+	for _, p := range r.Players {
+		if !p.Departed {
+			return p
+		}
+	}
+	return nil
+}
+func record(e Event) error {
+	if err := store.append(e); err != nil {
+		log.Println("room storage unavailable")
+		return errors.New("保存失败，请重试")
+	}
+	apply(e)
+	return nil
+}
+func state(r *Room) {
+	msg := map[string]any{"type": "state", "room": r, "now": time.Now().UnixMilli()}
+	for _, p := range r.Players {
+		if p.peer != nil {
+			p.peer.send(msg)
+		}
+	}
+}
+func films(r *Room) map[string]any {
+	lines := map[string][]Mark{}
+	for _, p := range r.Players {
+		lines[p.ID] = p.Marks
+	}
+	return map[string]any{"type": "films", "lines": lines}
+}
+func finish(code string, round int) {
+	mu.Lock()
+	r := rooms[code]
+	if r == nil || r.Round != round || r.Phase != "draw" {
+		mu.Unlock()
+		return
+	}
+	r.Phase = "scoring"
+	state(r)
+	lines := map[string][]Mark{}
+	for _, p := range r.Players {
+		lines[p.ID] = p.Marks
+	}
+	pic := subjects[r.Art]
+	mu.Unlock()
+	scoring <- struct{}{}
+	scores := map[string][2]int{}
+	for id, marks := range lines {
+		a, b := score(marks, pic)
+		scores[id] = [2]int{a, b}
+	}
+	<-scoring
+	mu.Lock()
+	defer mu.Unlock()
+	r.Phase = "results"
+	for _, p := range r.Players {
+		v := scores[p.ID]
+		p.FG = v[0]
+		p.BG = v[1]
+	}
+	film := films(r)
+	for _, p := range r.Players {
+		if p.peer != nil {
+			p.peer.send(film)
+		}
+	}
+	state(r)
+}
+func timer(r *Room) {
+	code, round := r.Code, r.Round
+	time.AfterFunc(time.Until(time.UnixMilli(r.Start+duration)), func() { finish(code, round) })
+}
+func join(m Message, c *peer) (*Room, *Player, error) {
+	code := strings.ToUpper(strings.TrimSpace(m.Room))
+	r := rooms[code]
+	var p *Player
+	if m.Token != "" {
+		if r != nil {
+			for _, v := range r.Players {
+				if !v.Departed && v.Token == m.Token {
+					p = v
+					break
+				}
+			}
+		}
+		if p == nil {
+			return nil, nil, errors.New("房间身份已失效，请重新加入")
+		}
+	} else {
+		if m.Type == "create" {
+			for {
+				code = token(3)
+				if rooms[code] == nil {
+					break
+				}
+			}
+		} else if r == nil {
+			return nil, nil, errors.New("找不到房间，请核对房间号")
+		} else if r.Phase != "lobby" || len(r.Players) >= 16 {
+			return nil, nil, errors.New("房间已开局或已满员")
+		}
+		name := strings.TrimSpace(m.Name)
+		if name == "" || utf8.RuneCountInString(name) > 12 {
+			return nil, nil, errors.New("昵称需要 1 至 12 个字")
+		}
+		e := Event{Kind: "join", Room: code, ID: token(4), Token: token(24), Name: name}
+		if err := record(e); err != nil {
+			return nil, nil, err
+		}
+		r = rooms[code]
+		p = find(r, e.ID)
+	}
+	if p.peer != nil {
+		p.peer.ws.Close()
+	}
+	p.peer = c
+	p.Online = true
+	c.send(map[string]any{"type": "welcome", "id": p.ID, "token": p.Token, "code": code, "marks": p.Marks, "seq": p.Seq, "round": r.Round})
+	if r.Phase == "results" {
+		c.send(films(r))
+	}
+	state(r)
+	return r, p, nil
+}
+func command(r *Room, p *Player, m Message) error {
+	now := time.Now().UnixMilli()
+	switch m.Type {
+	case "start":
+		if host(r) != p || (r.Phase != "lobby" && r.Phase != "results") {
+			return errors.New("当前无法开始比赛")
+		}
+		online := 0
+		for _, v := range r.Players {
+			if v.Online {
+				online++
+			}
+		}
+		if online < 2 {
+			return errors.New("至少需要两人在线")
+		}
+		if err := record(Event{Kind: "start", Room: r.Code, At: now}); err != nil {
+			return err
+		}
+		timer(r)
+		state(r)
+	case "leave":
+		if r.Phase == "draw" || r.Phase == "scoring" {
+			return errors.New("比赛中可刷新重连，结算后可离开")
+		}
+		if r.Phase == "lobby" && host(r) == p {
+			if err := record(Event{Kind: "dissolve", Room: r.Code}); err != nil {
+				return err
+			}
+			for _, v := range r.Players {
+				if v.peer != nil {
+					msg := map[string]string{"type": "left"}
+					if v != p {
+						msg["message"] = "房主已离开，房间已解散"
+					}
+					v.peer.send(msg)
+					v.peer = nil
+				}
+			}
+			return nil
+		}
+		kind := "leave"
+		if r.Phase == "results" {
+			kind = "depart"
+		}
+		if err := record(Event{Kind: kind, Room: r.Code, ID: p.ID}); err != nil {
+			return err
+		}
+		p.peer.send(map[string]string{"type": "left"})
+		p.peer = nil
+		state(r)
+	case "ink":
+		if m.Round != r.Round || r.Phase != "draw" || now >= r.Start+duration {
+			return errors.New("本轮已停止收笔")
+		}
+		if m.Seq > p.Seq {
+			if m.Seq != p.Seq+1 || len(m.Marks) == 0 || len(m.Marks) > 128 || len(p.Marks)+len(m.Marks) > 12000 {
+				return errors.New("笔迹批次超出范围")
+			}
+			last := 0
+			if len(p.Marks) > 0 {
+				last = p.Marks[len(p.Marks)-1].Time
+			}
+			for i, v := range m.Marks {
+				if !valid(v) {
+					return errors.New("笔迹参数无效")
+				}
+				m.Marks[i].Time = max(last, min(v.Time, int(now-r.Start)))
+				last = m.Marks[i].Time
+			}
+			if err := record(Event{Kind: "ink", Room: r.Code, ID: p.ID, Seq: m.Seq, Marks: m.Marks}); err != nil {
+				return err
+			}
+		}
+		p.peer.send(map[string]any{"type": "ack", "seq": p.Seq, "round": r.Round})
+	}
+	return nil
+}
+
+var upgrader = websocket.Upgrader{}
+
+func socket(w http.ResponseWriter, q *http.Request) {
+	ws, err := upgrader.Upgrade(w, q, nil)
+	if err != nil {
+		return
+	}
+	c := &peer{ws, make(chan []byte, 64)}
+	go c.writer()
+	var r *Room
+	var p *Player
+	defer func() {
+		mu.Lock()
+		if p != nil && p.peer == c {
+			p.peer = nil
+			p.Online = false
+			state(r)
+		}
+		close(c.out)
+		mu.Unlock()
+		ws.Close()
+	}()
+	ws.SetReadLimit(32768)
+	ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(time.Minute)) })
+	for {
+		var m Message
+		if ws.ReadJSON(&m) != nil {
+			return
+		}
+		ws.SetReadDeadline(time.Now().Add(time.Minute))
+		mu.Lock()
+		if p == nil {
+			if m.Type == "join" || m.Type == "create" {
+				r, p, err = join(m, c)
+			} else {
+				err = errors.New("请先加入房间")
+			}
+		} else if p.peer != c {
+			mu.Unlock()
+			return
+		} else {
+			err = command(r, p, m)
+		}
+		if err != nil {
+			c.send(map[string]string{"type": "error", "message": err.Error()})
+		}
+		mu.Unlock()
+	}
+}
+func main() {
+	loadPictures()
+	var err error
+	store, err = openJournal()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err = store.restore(apply); err != nil {
+		log.Fatal(err)
+	}
+	for _, r := range rooms {
+		if r.Phase == "draw" {
+			timer(r)
+		}
+	}
+	http.HandleFunc("/ws", socket)
+	http.Handle("/", http.FileServer(http.Dir("dist")))
+	addr := os.Getenv("ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	log.Printf("Is This Art? listening on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, nil))
+}
