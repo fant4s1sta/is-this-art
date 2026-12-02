@@ -8,11 +8,6 @@ import type { Room } from "./session";
 import { reference, strokeArt, drawReference } from "./score";
 import "./style.css";
 
-const artNames: Record<string, string> = {
-  pears: "梨梨碰头会",
-  cat: "橘猫打盹",
-  cap: "小红伞",
-};
 const tools = ["画笔", "铅笔", "马克笔", "喷枪", "橡皮"];
 const icons = ["brush", "pencil", "marker", "spray", "eraser"];
 const colorNames = [
@@ -31,16 +26,10 @@ function Art({ art }: { art: string }) {
   useEffect(() => {
     if (!drawing || !canvas.current) return;
     const image = drawReference(art);
-    if (image) canvas.current.getContext("2d")?.putImageData(image, 0, 0);
+    canvas.current.getContext("2d")?.putImageData(image, 0, 0);
   }, [art, drawing]);
-  if (drawing) return <canvas className="reference" width={W} height={H} ref={canvas} role="img" aria-label={"原作 · " + drawing.name} />;
-  return (
-    <img
-      className="reference"
-      alt={"原作 · " + artNames[art]}
-      src={"/art/" + art + ".png"}
-    />
-  );
+  if (!drawing) return null;
+  return <canvas className="reference" width={W} height={H} ref={canvas} role="img" aria-label={"原作 · " + drawing.name} />;
 }
 function Entry({ code, busy }: { code?: string; busy: boolean }) {
   const [name, setName] = useState(""),

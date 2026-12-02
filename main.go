@@ -166,7 +166,9 @@ func apply(e Event) {
 		r.Phase = "draw"
 		r.Art = e.Art
 		if r.Art == "" {
-			r.Art = pngSubjects[(r.Round-1)%len(pngSubjects)]
+			// Older start events used a fixed rotation and omitted the artwork ID.
+			legacyOrder := [...]string{"pears", "cat", "cap"}
+			r.Art = legacyOrder[(r.Round-1)%len(legacyOrder)]
 		}
 		// A repeated ID marks the start of the next cycle.
 		if r.playedArt == nil || r.playedArt[r.Art] {

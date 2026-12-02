@@ -3,10 +3,7 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
-	"image"
-	"image/png"
 	"math"
-	"os"
 	"sort"
 	"strconv"
 )
@@ -29,7 +26,6 @@ type Mark struct {
 }
 
 var subjects = map[string][]rgb{}
-var pngSubjects = []string{"pears", "cat", "cap"}
 var subjectsOrder []string
 
 //go:embed art/drawings.json
@@ -91,31 +87,8 @@ func (d Drawing) pixels() []rgb {
 	return paintMarks(d.marks(), pixels)
 }
 
-func readPNG(path string) image.Image {
-	f, e := os.Open(path)
-	if e != nil {
-		panic(e)
-	}
-	defer f.Close()
-	im, e := png.Decode(f)
-	if e != nil {
-		panic(e)
-	}
-	return im
-}
 func loadPictures() {
 	subjectsOrder = []string{}
-	for _, id := range pngSubjects {
-		im := readPNG("public/art/" + id + ".png")
-		p := make([]rgb, 0, width*height)
-		for y := 0; y < height; y++ {
-			for x := 0; x < width; x++ {
-				r, g, b, _ := im.At(x, y).RGBA()
-				p = append(p, rgb{int(r >> 8), int(g >> 8), int(b >> 8)})
-			}
-		}
-		subjects[id] = p
-	}
 	var drawings []Drawing
 	if err := json.Unmarshal(drawingCatalog, &drawings); err != nil {
 		panic(err)
@@ -124,7 +97,6 @@ func loadPictures() {
 		subjects[d.ID] = d.pixels()
 		subjectsOrder = append(subjectsOrder, d.ID)
 	}
-	subjectsOrder = append(subjectsOrder, pngSubjects...)
 }
 func valid(m Mark) bool {
 	return m.Tool >= 0 && m.Tool <= 5 && m.Color >= 0 && m.Color < len(palette)+0x1000000 && m.X >= 0 && m.X < width && m.Y >= 0 && m.Y < height && (m.Size == 2 || m.Size == 5 || m.Size == 10)

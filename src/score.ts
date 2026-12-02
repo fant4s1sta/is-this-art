@@ -5,7 +5,7 @@ import drawings from "../art/drawings.json";
 export const strokeArt = new Map(drawings.map(d => [d.id, d]));
 export function drawReference(id: string) {
   const drawing = strokeArt.get(id);
-  if (!drawing) return;
+  if (!drawing) throw new Error("Unknown artwork: " + id);
   const base = blank();
   for (const layer of drawing.layers ?? []) {
     const color = parseInt(layer.fill, 16);
@@ -37,23 +37,11 @@ type Reference = {
   colors: number[];
 };
 const cache = new Map<string, Promise<Reference>>();
-async function readPixels(id: string) {
-  const drawing = drawReference(id);
-  if (drawing) return drawing.data;
-  const image = new Image();
-  image.src = "/art/" + id + ".png";
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(image, 0, 0);
-  return ctx.getImageData(0, 0, W, H).data;
-}
 export function reference(id: string) {
   let result = cache.get(id);
   if (!result) {
-    result = readPixels(id).then(target => {
+    result = Promise.resolve().then(() => {
+      const target = drawReference(id).data;
       // Show the dominant distinct colors. The eyedropper still reaches every pixel.
       const frequency = new Map<number, number>();
       for (let i = 0; i < target.length; i += 4) {
