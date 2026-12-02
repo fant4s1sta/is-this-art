@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as PenEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { W, H, palette, blank, stamp, redraw } from "./paint";
@@ -526,24 +526,46 @@ function Results({
         </>
       )}
       {rank && (
-        <button className="action" disabled={self.ready} onClick={() => command("ready", room.round)}>
-          {self.ready ? "已准备，等待其他玩家" : "再画一局"}（{readyCount}/{remaining.length}）
-        </button>
-      )}
-      {rank && (
-        <button className="secondary" onClick={() => command("leave")}>
-          回到首页
-        </button>
+        <footer className="result-actions">
+          <button className="action" disabled={self.ready} onClick={() => command("ready", room.round)}>
+            {self.ready ? "已准备，等待其他玩家" : "再画一局"}（{readyCount}/{remaining.length}）
+          </button>
+          <button className="secondary" onClick={() => command("leave")}>
+            回到首页
+          </button>
+        </footer>
       )}
     </>
   );
 }
 function App() {
+  const screen = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const main = screen.current!;
+    const viewport = main.parentElement!;
+    const visual = window.visualViewport;
+    function fit() {
+      // A mobile keyboard can resize only the visual viewport. Preserve pinch zoom.
+      if (visual && visual.scale === 1) {
+        viewport.style.setProperty("--visible-height", visual.height + "px");
+      }
+      main.style.setProperty("--screen-scale", String(Math.min(1, viewport.clientHeight / main.offsetHeight)));
+    }
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(main);
+    observer.observe(viewport);
+    visual?.addEventListener("resize", fit);
+    return () => {
+      observer.disconnect();
+      visual?.removeEventListener("resize", fit);
+    };
+  }, []);
   const g = useGame(),
     r = g.room,
     id = g.ticket?.id ?? "";
   return (
-    <main className={!r ? "home" : r.phase}>
+    <main ref={screen} className={!r ? "home" : r.phase}>
       {g.error && (
         <p className="notice" role="status">
           {g.error}

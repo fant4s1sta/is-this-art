@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "dev": "vite --host 0.0.0.0",
-    "test:e2e": "npm run build && node --test tests/game.e2e.mjs tests/lobby.e2e.mjs",
+    "test:e2e": "npm run build && node --test tests/game.e2e.mjs tests/lobby.e2e.mjs tests/portrait.e2e.mjs",
     "test:network": "npm run build && node --test tests/network.e2e.mjs"
   },
   "dependencies": {

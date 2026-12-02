@@ -517,3 +517,92 @@ h2 {
     transition: none;
   }
 }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+#root {
+  height: 100dvh;
+  height: var(--visible-height, 100dvh);
+  overflow: clip;
+  background: var(--cream);
+  max-width: 460px;
+  margin-inline: auto;
+}
+main {
+  min-height: 100%;
+  transform: scale(var(--screen-scale, 1));
+  transform-origin: top center;
+  padding-top: env(safe-area-inset-top);
+  padding-inline: max(var(--gutter), env(safe-area-inset-left), env(safe-area-inset-right));
+}
+main.home {
+  padding-block: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
+}
+header, .room-code div, .roster li, .rank-row {
+  min-width: 0;
+}
+.room-code img { min-height: 0; }
+.sample-art {
+  align-self: center;
+  width: min(100%, max(42svh, 210px));
+}
+.sample-art .reference { width: 100%; }
+.roster:has(li:nth-child(5)), #ranklist:has(.rank-row:nth-child(5)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.roster:has(li:nth-child(5)) li {
+  padding: 4px;
+  min-height: 34px;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.15;
+}
+.roster:has(li:nth-child(5)) img { width: 17px; }
+#ranklist:has(.rank-row:nth-child(5)) .rank-row {
+  margin: 0;
+  padding: 3px 4px;
+  gap: 3px;
+  min-height: 32px;
+  font-size: 12px;
+  line-height: 1.15;
+}
+.rank-row div, .winner figcaption, .film figcaption { overflow-wrap: anywhere; }
+#ranklist:has(.rank-row:nth-child(5)) canvas { width: 18px; }
+.results:has(.winner) .winner {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: #f2e9da;
+}
+.results .winner canvas { width: min(40%, 18dvh); }
+.results .winner figcaption { position: static; }
+.lobby footer, .result-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin-top: auto;
+}
+.result-actions button, .lobby footer button { padding: 8px; text-align: center; }
+@media (max-height: 740px) {
+  main, .draw, .scoring, .results { gap: 6px; }
+  header { min-height: 44px; padding-block: 5px; }
+  header h1 { font-size: 22px; }
+  .room-code div { padding: 8px 12px; gap: 3px; }
+  .room-code img { position: absolute; right: 0; width: 47%; }
+  .room-code { position: relative; }
+  .reference, .board, .film canvas { width: min(100%, 40dvh); }
+  .sample-art { width: min(100%, 40dvh); }
+  .toolbox { gap: 6px; margin-top: 0; }
+  .brushes button img { width: 24px; }
+  .tools { padding-block: 5px; }
+  .jury { min-height: 86px; margin-top: 0; }
+  .judge { height: 64px; }
+  .placard { min-height: 58px; transform: none; }
+  #personal { padding-block: 2px; }
+}
