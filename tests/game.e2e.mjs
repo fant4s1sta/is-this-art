@@ -138,7 +138,15 @@ test(
     t.diagnostic(
       "Both final canvases matched replay pixel-for-pixel; authoritative scores matched expected pixel scores",
     );
-    await host.getByRole("button", { name: /再画一局/ }).tap();
+    const rematch = p => p.getByRole("button", { name: /再画一局/ });
+    for (const p of peers.slice(0, -1)) await rematch(p).tap();
+    const waiting = host.getByRole("button", { name: "已准备，等待其他玩家（15/16）" });
+    await waiting.waitFor();
+    assert.equal(await waiting.isDisabled(), true);
+    await host.reload();
+    await waiting.waitFor();
+    await rematch(peers.at(-1)).tap();
+    await Promise.all(peers.map(p => p.getByLabel("我的画布").waitFor()));
     for (const p of [host, guest]) {
       await p.getByLabel("我的画布").waitFor();
       await p.getByRole("img", { name: /^原作/ }).waitFor();

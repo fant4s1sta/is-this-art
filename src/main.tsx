@@ -432,6 +432,8 @@ function Results({
   const points = (p: (typeof order)[number]) => (p.score / 10).toFixed(1);
   const position = (p: (typeof order)[number]) =>
     1 + order.findIndex((q) => q.score === p.score);
+  const remaining = room.players.filter(p => !p.departed);
+  const readyCount = remaining.filter(p => p.ready).length;
   const self = order.find((p) => p.id === id)!;
   return (
     <>
@@ -523,9 +525,9 @@ function Results({
           </p>
         </>
       )}
-      {rank && room.players.find((p) => !p.departed)?.id === id && (
-        <button className="action" onClick={() => command("start")}>
-          再画一局 →
+      {rank && (
+        <button className="action" disabled={self.ready} onClick={() => command("ready", room.round)}>
+          {self.ready ? "已准备，等待其他玩家" : "再画一局"}（{readyCount}/{remaining.length}）
         </button>
       )}
       {rank && (

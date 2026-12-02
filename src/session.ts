@@ -5,6 +5,7 @@ export type Player = {
   name: string;
   online: boolean;
   departed?: boolean;
+  ready?: boolean;
   score: number;
 };
 export type Room = {
@@ -225,8 +226,8 @@ export function enter(name: string, code?: string) {
 export function now() {
   return Date.now() + offset;
 }
-export function command(type: string) {
-  send({ type });
+export function command(type: string, round?: number) {
+  send({ type, round });
 }
 export const myMarks = () => mine;
 export function useGame() {

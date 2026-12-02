@@ -33,6 +33,7 @@ type Player struct {
 	Name     string `json:"name"`
 	Online   bool   `json:"online"`
 	Departed bool   `json:"departed,omitempty"`
+	Ready    bool   `json:"ready,omitempty"`
 	Score    int    `json:"score"`
 	Token    string `json:"-"`
 	Marks    []Mark `json:"-"`
@@ -136,12 +137,17 @@ func apply(e Event) {
 		r.Players = append(r.Players, &Player{ID: e.ID, Token: e.Token, Name: e.Name})
 	case "dissolve":
 		delete(rooms, e.Room)
+	case "ready":
+		find(r, e.ID).Ready = true
 	case "depart":
 		p := find(r, e.ID)
 		p.Departed = true
 		p.Online = false
 		if host(r) == nil {
 			delete(rooms, e.Room)
+		} else if e.Art != "" {
+			// Leave and start together so journal replay cannot strand a ready room.
+			apply(Event{Kind: "start", Room: e.Room, Art: e.Art, At: e.At})
 		}
 	case "leave":
 		for i, p := range r.Players {
@@ -176,6 +182,7 @@ func apply(e Event) {
 		}
 		r.playedArt[r.Art] = true
 		for _, p := range r.Players {
+			p.Ready = false
 			p.Marks = nil
 			p.Seq = 0
 			p.Score = 0
@@ -308,11 +315,38 @@ func join(m Message, c *peer) (*Room, *Player, error) {
 	state(r)
 	return r, p, nil
 }
+
+// A rematch vote or departure only needs to check the other remaining players.
+func rematchCounts(r *Room, except *Player) (ready, remaining int) {
+	for _, other := range r.Players {
+		if other == except || other.Departed {
+			continue
+		}
+		remaining++
+		if other.Ready {
+			ready++
+		}
+	}
+	return
+}
+
 func command(r *Room, p *Player, m Message) error {
 	now := time.Now().UnixMilli()
 	switch m.Type {
+	case "ready":
+		if m.Round != r.Round || r.Phase != "results" || p.Ready {
+			return nil
+		}
+		if ready, remaining := rematchCounts(r, p); ready != remaining {
+			if err := record(Event{Kind: "ready", Room: r.Code, ID: p.ID}); err != nil {
+				return err
+			}
+			state(r)
+			return nil
+		}
+		fallthrough
 	case "start":
-		if host(r) != p || (r.Phase != "lobby" && r.Phase != "results") {
+		if m.Type == "start" && (host(r) != p || r.Phase != "lobby") {
 			return errors.New("当前无法开始比赛")
 		}
 		if err := record(Event{Kind: "start", Room: r.Code, At: now, Art: nextArt(r)}); err != nil {
@@ -340,15 +374,21 @@ func command(r *Room, p *Player, m Message) error {
 			}
 			return nil
 		}
-		kind := "leave"
+		e := Event{Kind: "leave", Room: r.Code, ID: p.ID}
 		if r.Phase == "results" {
-			kind = "depart"
+			e.Kind = "depart"
+			if ready, remaining := rematchCounts(r, p); remaining > 0 && ready == remaining {
+				e.Art, e.At = nextArt(r), now
+			}
 		}
-		if err := record(Event{Kind: kind, Room: r.Code, ID: p.ID}); err != nil {
+		if err := record(e); err != nil {
 			return err
 		}
 		p.peer.send(map[string]string{"type": "left"})
 		p.peer = nil
+		if e.Art != "" {
+			timer(r)
+		}
 		state(r)
 	case "ink":
 		if m.Round != r.Round || r.Phase != "draw" || now >= r.Start+duration {
