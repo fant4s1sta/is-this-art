@@ -1,11 +1,13 @@
 import { H, W, palette, redraw, blank } from "./paint";
 
-import drawings from "../art/drawings.json";
+type Point = [number, number];
+type Drawing = {
+  name: string;
+  layers?: { fill: string; points: Point[] }[];
+  strokes: { color: number; size: number; points: Point[] }[];
+};
 
-export const strokeArt = new Map(drawings.map(d => [d.id, d]));
-export function drawReference(id: string) {
-  const drawing = strokeArt.get(id);
-  if (!drawing) throw new Error("Unknown artwork: " + id);
+function drawReference(drawing: Drawing) {
   const base = blank();
   for (const layer of drawing.layers ?? []) {
     const color = parseInt(layer.fill, 16);
@@ -32,46 +34,50 @@ export function drawReference(id: string) {
   ), base);
 }
 
-type Reference = {
-  target: Uint8ClampedArray;
-  colors: number[];
-};
-const cache = new Map<string, Promise<Reference>>();
-export function reference(id: string) {
-  let result = cache.get(id);
-  if (!result) {
-    result = Promise.resolve().then(() => {
-      const target = drawReference(id).data;
-      // Show the dominant distinct colors. The eyedropper still reaches every pixel.
-      const frequency = new Map<number, number>();
-      for (let i = 0; i < target.length; i += 4) {
-        const packed = target[i] * 65536 + target[i + 1] * 256 + target[i + 2];
-        frequency.set(packed, (frequency.get(packed) ?? 0) + 1);
-      }
-      const distinct: number[] = [];
-      for (const [color] of [...frequency].sort((a, b) => b[1] - a[1])) {
-        if (
-          distinct.every((prev) =>
-            [16, 8, 0].some(
-              (shift) =>
-                Math.abs(((prev >> shift) & 255) - ((color >> shift) & 255)) >
-                28,
-            ),
-          )
-        ) {
-          distinct.push(color);
-        }
-        if (distinct.length === 6) break;
-      }
-      const colors = distinct.map((packed) => {
-        const index = palette.indexOf(
-          "#" + packed.toString(16).padStart(6, "0"),
-        );
-        return index >= 0 ? index : palette.length + packed;
-      });
-      return { target, colors };
-    });
-    cache.set(id, result);
+async function loadReference(id: string) {
+  const response = await fetch("/art/" + encodeURIComponent(id));
+  if (!response.ok) throw new Error("Artwork request failed: " + response.status);
+  const drawing: Drawing = await response.json();
+  const image = drawReference(drawing);
+  const target = image.data;
+  // Show the dominant distinct colors. The eyedropper still reaches every pixel.
+  const frequency = new Map<number, number>();
+  for (let i = 0; i < target.length; i += 4) {
+    const packed = target[i] * 65536 + target[i + 1] * 256 + target[i + 2];
+    frequency.set(packed, (frequency.get(packed) ?? 0) + 1);
   }
+  const distinct: number[] = [];
+  for (const [color] of [...frequency].sort((a, b) => b[1] - a[1])) {
+    if (
+      distinct.every((prev) =>
+        [16, 8, 0].some(
+          (shift) =>
+            Math.abs(((prev >> shift) & 255) - ((color >> shift) & 255)) >
+            28,
+        ),
+      )
+    ) {
+      distinct.push(color);
+    }
+    if (distinct.length === 6) break;
+  }
+  const colors = distinct.map((packed) => {
+    const index = palette.indexOf(
+      "#" + packed.toString(16).padStart(6, "0"),
+    );
+    return index >= 0 ? index : palette.length + packed;
+  });
+  return { id, name: drawing.name, image, colors };
+}
+
+export type Reference = Awaited<ReturnType<typeof loadReference>>;
+let cached: { id: string; result: Promise<Reference> } | undefined;
+export function reference(id: string) {
+  if (cached?.id === id) return cached.result;
+  const result = loadReference(id).catch(error => {
+    if (cached?.result === result) cached = undefined;
+    throw error;
+  });
+  cached = { id, result };
   return result;
 }

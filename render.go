@@ -26,6 +26,7 @@ type Mark struct {
 }
 
 var subjects = map[string][]rgb{}
+var drawingJSON = map[string]json.RawMessage{}
 var subjectsOrder []string
 
 //go:embed art/drawings.json
@@ -89,11 +90,16 @@ func (d Drawing) pixels() []rgb {
 
 func loadPictures() {
 	subjectsOrder = []string{}
-	var drawings []Drawing
+	var drawings []json.RawMessage
 	if err := json.Unmarshal(drawingCatalog, &drawings); err != nil {
 		panic(err)
 	}
-	for _, d := range drawings {
+	for _, raw := range drawings {
+		var d Drawing
+		if err := json.Unmarshal(raw, &d); err != nil {
+			panic(err)
+		}
+		drawingJSON[d.ID] = raw
 		subjects[d.ID] = d.pixels()
 		subjectsOrder = append(subjectsOrder, d.ID)
 	}

@@ -483,6 +483,15 @@ func main() {
 			timer(r)
 		}
 	}
+	http.HandleFunc("GET /art/{id}", func(w http.ResponseWriter, r *http.Request) {
+		drawing, ok := drawingJSON[r.PathValue("id")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(drawing)
+	})
 	http.HandleFunc("/ws", socket)
 	http.Handle("/", http.FileServer(http.Dir("dist")))
 	addr := os.Getenv("ADDR")

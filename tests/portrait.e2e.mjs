@@ -60,6 +60,12 @@ test("portrait screens fit every game phase with a full room", async t => {
       });
       assert.deepEqual(issues, [], width + "x" + height + " " + selector);
     }
+    const artRequests = [];
+    await page.route("**/art/*", route => {
+      artRequests.push(new URL(route.request().url()).pathname);
+      if (width === 320 && artRequests.length === 1) return route.abort();
+      return route.continue();
+    });
     await page.goto(url);
     await check(".museum");
     await page.getByRole("button", {name: "加入房间"}).tap();
@@ -74,12 +80,16 @@ test("portrait screens fit every game phase with a full room", async t => {
     await page.getByRole("button", {name: "离开并解散房间"}).tap();
     await check(".veil");
     await page.getByRole("button", {name: "留在房间"}).tap();
+    assert.deepEqual(artRequests, []);
     state("draw");
+    await page.getByRole("img", {name: /^原作/}).waitFor();
     await check(".board");
     state("scoring", 60000);
     await check("main.scoring");
     state("results", 61000);
     await check(".jury");
+    await page.getByRole("img", {name: /^原作/}).waitFor();
+    assert.deepEqual(artRequests, width === 320 ? ["/art/pears", "/art/pears"] : ["/art/pears"]);
     state("draw");
     await page.locator(".board").waitFor();
     state("results", 180000);

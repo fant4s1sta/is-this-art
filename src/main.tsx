@@ -5,7 +5,7 @@ import { W, H, palette, blank, stamp, redraw } from "./paint";
 import type { Mark } from "./paint";
 import { useGame, enter, command, add, flush, myMarks, now } from "./session";
 import type { Room } from "./session";
-import { reference, strokeArt, drawReference } from "./score";
+import { reference, type Reference } from "./score";
 import "./style.css";
 
 const tools = ["画笔", "铅笔", "马克笔", "喷枪", "橡皮"];
@@ -20,16 +20,31 @@ const colorNames = [
   "粉红",
   "纸白",
 ];
-function Art({ art }: { art: string }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const drawing = strokeArt.get(art);
+function useReference(id: string) {
+  const [art, setArt] = useState<Reference>();
   useEffect(() => {
-    if (!drawing || !canvas.current) return;
-    const image = drawReference(art);
-    canvas.current.getContext("2d")?.putImageData(image, 0, 0);
-  }, [art, drawing]);
-  if (!drawing) return null;
-  return <canvas className="reference" width={W} height={H} ref={canvas} role="img" aria-label={"原作 · " + drawing.name} />;
+    let active = true;
+    let retry: number;
+    function load() {
+      reference(id).then(result => {
+        if (active) setArt(result);
+      }).catch(() => {
+        if (active) retry = window.setTimeout(load, 2000);
+      });
+    }
+    load();
+    return () => { active = false; clearTimeout(retry); };
+  }, [id]);
+  return art?.id === id ? art : undefined;
+}
+
+function Art({ art }: { art?: Reference }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    if (art) canvas.current?.getContext("2d")?.putImageData(art.image, 0, 0);
+  }, [art]);
+  if (!art) return <span role="status">正在加载原画…</span>;
+  return <canvas className="reference" width={W} height={H} ref={canvas} role="img" aria-label={"原作 · " + art.name} />;
 }
 function Entry({ code, busy }: { code?: string; busy: boolean }) {
   const [name, setName] = useState(""),
@@ -199,15 +214,8 @@ function Board({ room, online }: { room: Room; online: boolean }) {
     bitmap = useRef<ImageData | null>(null),
     pointer = useRef<number | null>(null),
     frame = useRef(0);
-  const [colors, setColors] = useState<number[]>([]);
+  const art = useReference(room.art);
   const [picking, setPicking] = useState(false);
-  useEffect(() => {
-    let active = true;
-    reference(room.art).then(ref => {
-      if (active) setColors(ref.colors);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [room.art]);
   const paint = () => {
     if (!frame.current)
       frame.current = requestAnimationFrame(() => {
@@ -274,8 +282,9 @@ function Board({ room, online }: { room: Room; online: boolean }) {
       <button
         className="sample-art"
         aria-label="从原画取色"
-        disabled={!picking}
-        onClick={async (e) => {
+        disabled={!picking || !art}
+        onClick={(e) => {
+          if (!art) return;
           const box = e.currentTarget.getBoundingClientRect();
           const x = Math.min(
             W - 1,
@@ -285,7 +294,7 @@ function Board({ room, online }: { room: Room; online: boolean }) {
             H - 1,
             Math.max(0, Math.floor(((e.clientY - box.top) * H) / box.height)),
           );
-          const { target } = await reference(room.art);
+          const target = art.image.data;
           const i = (y * W + x) * 4;
           colorSet(
             palette.length +
@@ -296,7 +305,7 @@ function Board({ room, online }: { room: Room; online: boolean }) {
           setPicking(false);
         }}
       >
-        <Art art={room.art} />
+        <Art art={art} />
       </button>
       <canvas
         className="board"
@@ -333,7 +342,7 @@ function Board({ room, online }: { room: Room; online: boolean }) {
         </div>
         <div className="tools">
           <span>本题色</span>
-          {colors.map((i) => (
+          {art?.colors.map((i) => (
             <button
               key={i}
               aria-label={
@@ -416,6 +425,7 @@ function Results({
   id: string;
   films: Record<string, Mark[]>;
 }) {
+  const art = useReference(room.art);
   const elapsed = () => Math.max(0, now() - room.start - 60000);
   const [time, setTime] = useState(elapsed);
   const slot = Math.floor(time / 7000),
@@ -478,7 +488,7 @@ function Results({
       ) : (
         <>
           <small>原画</small>
-          <Art art={room.art} />
+          <Art art={art} />
           <figure className="film">
             <figcaption>{artist.name} 的作品</figcaption>
             <Thumb

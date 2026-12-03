@@ -118,6 +118,7 @@ async function scenario(browser, url, mode) {
     await guest.goto(host.url());
     await guest.getByLabel("画家艺名").fill("断线画友");
     await guest.getByRole("button", { name: /确认加入/ }).tap();
+    await host.locator(".roster").getByText("断线画友", { exact: true }).waitFor();
     await host.getByRole("button", { name: /开始作画/ }).tap();
     await guest.getByLabel("我的画布").waitFor();
     await guest.getByLabel("笔刷粗细").selectOption("10");
