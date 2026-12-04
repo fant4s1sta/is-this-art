@@ -30,7 +30,33 @@ test("inline entry, mobile artwork, guest departure and host dissolution", async
       buttons.map((b) => b.getBoundingClientRect().height),
     );
   assert.equal(heights[0], heights[1]);
+  // Compare screen positions relative to the visible origin, including on
+  // browsers that pan the visual viewport to reveal the focused field.
+  const entryLayout = () => host.locator(".museum, .museum h1, .museum input, .museum button")
+    .evaluateAll(elements => elements.map(element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y - visualViewport.offsetTop, width, height];
+    }));
+  const restingLayout = await entryLayout();
   await host.getByLabel("画家艺名").fill("房主");
+  await host.evaluate(() => {
+    Object.defineProperty(visualViewport, "height", { configurable: true, value: 310 });
+    visualViewport.dispatchEvent(new Event("resize"));
+  });
+  assert.deepEqual(await entryLayout(), restingLayout);
+  await host.evaluate(() => {
+    Object.defineProperty(visualViewport, "offsetTop", { configurable: true, value: 72 });
+    visualViewport.dispatchEvent(new Event("scroll"));
+  });
+  assert.deepEqual(await entryLayout(), restingLayout);
+  await host.evaluate(() => {
+    delete visualViewport.offsetTop;
+    delete visualViewport.height;
+    visualViewport.dispatchEvent(new Event("resize"));
+  });
+  assert.deepEqual(await entryLayout(), restingLayout);
+  await checkFrame(host);
+  assert.equal(await host.getByLabel("画家艺名").inputValue(), "房主");
   await host.getByRole("button", { name: "创建房间" }).click();
   const code = await host.locator(".room-code strong").innerText();
   await guest.getByLabel("画家艺名").fill("小满");

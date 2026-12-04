@@ -541,6 +541,26 @@ main {
 main.home {
   padding-block: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
 }
+/* Keep the entry form at its resting size while the keyboard overlays it. */
+#root:has(> .home) {
+  position: fixed;
+  inset: var(--visible-top, 0px) 0 auto;
+  height: 100svh;
+  container-type: size;
+}
+main.home {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  transform: none;
+}
+@container (max-height: 480px) {
+  main.home { padding-block: 12px; gap: 6px; }
+  .museum { padding-block: 12px; gap: 8px; }
+  .museum h1 { width: min(70%, 180px); }
+  .museum form { gap: 8px; }
+  .museum .action, .museum .secondary { min-height: 44px; padding-block: 8px; }
+}
 header, .room-code div, .roster li, .rank-row {
   min-width: 0;
 }

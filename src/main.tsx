@@ -558,6 +558,7 @@ function App() {
       // A mobile keyboard can resize only the visual viewport. Preserve pinch zoom.
       if (visual && visual.scale === 1) {
         viewport.style.setProperty("--visible-height", visual.height + "px");
+        viewport.style.setProperty("--visible-top", visual.offsetTop + "px");
       }
       main.style.setProperty("--screen-scale", String(Math.min(1, viewport.clientHeight / main.offsetHeight)));
     }
@@ -566,9 +567,11 @@ function App() {
     observer.observe(main);
     observer.observe(viewport);
     visual?.addEventListener("resize", fit);
+    visual?.addEventListener("scroll", fit);
     return () => {
       observer.disconnect();
       visual?.removeEventListener("resize", fit);
+      visual?.removeEventListener("scroll", fit);
     };
   }, []);
   const g = useGame(),
