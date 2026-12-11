@@ -57,11 +57,14 @@ test("inline entry, mobile artwork, guest departure and host dissolution", async
   assert.deepEqual(await entryLayout(), restingLayout);
   await checkFrame(host);
   assert.equal(await host.getByLabel("画家艺名").inputValue(), "房主");
+  assert.ok(await host.getByRole("radio", {name:"限时临摹"}).isChecked());
+  await host.getByRole("radio", {name:"你画我猜"}).check();
   await host.getByRole("button", { name: "创建房间" }).click();
   const code = await host.locator(".room-code strong").innerText();
   await guest.getByLabel("画家艺名").fill("小满");
   await guest.getByRole("button", { name: "加入房间" }).click();
   await checkFrame(guest);
+  assert.equal(await guest.getByRole("radio").count(), 0);
   await guest.getByRole("button", { name: "收起" }).click();
   assert.equal(await guest.getByLabel("画家艺名").inputValue(), "小满");
   async function join() {
@@ -71,16 +74,12 @@ test("inline entry, mobile artwork, guest departure and host dissolution", async
     await guest.getByRole("heading", { name: "游戏大厅" }).waitFor();
   }
   await join();
-  const guessMode = host.getByRole("radio", { name: "你画我猜" });
-  const copyMode = host.getByRole("radio", { name: "限时临摹" });
-  assert.ok(await copyMode.isChecked());
-  await guessMode.click();
-  await guest.getByText("玩法 · 你画我猜").waitFor();
-  assert.ok(await guessMode.isChecked());
-  await copyMode.click();
-  await guest.getByText("玩法 · 限时临摹").waitFor();
+  for (const p of [host, guest]) {
+    await p.getByText("玩法 · 你画我猜").waitFor();
+    assert.equal(await p.getByRole("radio").count(), 0);
+  }
   await guest.getByRole("button", { name: "离开房间" }).click();
-  await host.getByText("1 / 16 人").waitFor();
+  await host.getByText("1 / 8 人").waitFor();
   await guest.getByLabel("画家艺名").fill("小满");
   await join();
   await host.getByRole("button", { name: "离开并解散房间" }).click();

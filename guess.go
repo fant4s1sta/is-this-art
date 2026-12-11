@@ -151,15 +151,6 @@ func guessChange(r *Room, e Event) error {
 }
 
 func guessCommand(r *Room, p *Player, m Message, now int64) (bool, error) {
-	if m.Type == "mode" {
-		if r.Phase != "lobby" || host(r) != p || (m.Text != "copy" && m.Text != "guess") {
-			return true, errors.New("当前无法更换玩法")
-		}
-		if m.Text == "guess" && len(r.Players) > guessMaxPlayers {
-			return true, errors.New("你画我猜最多支持 8 人")
-		}
-		return true, guessChange(r, Event{Kind: "mode", Name: m.Text})
-	}
 	if m.Type == "start" {
 		if host(r) != p || r.Phase != "lobby" || len(r.Players) < 2 || len(r.Players) > guessMaxPlayers {
 			return true, errors.New("你画我猜需要 2–8 人，由房主开局")

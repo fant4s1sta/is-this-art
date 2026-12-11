@@ -17,6 +17,7 @@ import (
 )
 
 type Event struct {
+	Mode                        string `json:",omitempty"`
 	DrawerID                    string `json:",omitempty"`
 	Kind, Room, Token, Name, ID string
 	Cards                       []string `json:",omitempty"`
@@ -26,10 +27,10 @@ type Event struct {
 	Seq                         int
 }
 type Message struct {
-	Type, Room, Name, Token string
-	Text                    string
-	Round, Seq              int
-	Marks                   []Mark
+	Type, Room, Name, Token, Mode string
+	Text                          string
+	Round, Seq                    int
+	Marks                         []Mark
 }
 type Player struct {
 	ID       string `json:"id"`
@@ -140,7 +141,7 @@ func nextArt(r *Room) string {
 func apply(e Event) {
 	r := rooms[e.Room]
 	if r == nil {
-		r = &Room{Code: e.Room, Phase: "lobby", Art: "pears"}
+		r = &Room{Mode: e.Mode, Code: e.Room, Phase: "lobby", Art: "pears"}
 		rooms[e.Room] = r
 	}
 	switch e.Kind {
@@ -301,6 +302,9 @@ func join(m Message, c *peer) (*Room, *Player, error) {
 		}
 	} else {
 		if m.Type == "create" {
+			if m.Mode != "" && m.Mode != "copy" && m.Mode != "guess" {
+				return nil, nil, errors.New("未知玩法，请重新选择")
+			}
 			for {
 				code = token(3)
 				if rooms[code] == nil {
@@ -317,6 +321,9 @@ func join(m Message, c *peer) (*Room, *Player, error) {
 			return nil, nil, errors.New("昵称需要 1 至 12 个字")
 		}
 		e := Event{Kind: "join", Room: code, ID: token(4), Token: token(24), Name: name}
+		if m.Type == "create" {
+			e.Mode = m.Mode
+		}
 		if err := record(e); err != nil {
 			return nil, nil, err
 		}
@@ -362,7 +369,10 @@ func rematchCounts(r *Room, except *Player) (ready, remaining int) {
 
 func command(r *Room, p *Player, m Message) error {
 	now := time.Now().UnixMilli()
-	if m.Type == "mode" || r.Mode == "guess" {
+	if m.Type == "mode" {
+		return errors.New("房间玩法在创建时确定")
+	}
+	if r.Mode == "guess" {
 		if handled, err := guessCommand(r, p, m, now); handled {
 			return err
 		}

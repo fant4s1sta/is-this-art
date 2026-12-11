@@ -14,8 +14,9 @@ test("four-player guess match with early and late guesses, two rotations and fin
   const guest = await browser.newPage();
   await artist.goto(url);
   await artist.getByLabel("画家艺名").fill("甲");
-  await artist.getByText("创建房间", { exact: true }).click();
   await artist.getByRole("radio", { name: "你画我猜" }).click();
+  await artist.getByText("创建房间", { exact: true }).click();
+  await artist.getByText("1 / 8 人").waitFor();
   const guestReceived = [];
   guest.on("websocket", socket => socket.on("framereceived", frame => guestReceived.push(JSON.parse(frame.payload))));
   await guest.goto(artist.url());
@@ -149,8 +150,9 @@ test("artist can choose an arbitrary RGB color and viewers recover it on reload"
   const guest = await browser.newPage();
   await artist.goto(url);
   await artist.getByLabel("画家艺名").fill("甲");
-  await artist.getByRole("button", { name: "创建房间" }).click();
   await artist.getByRole("radio", { name: "你画我猜" }).click();
+  await artist.getByRole("button", { name: "创建房间" }).click();
+  await artist.getByText("1 / 8 人").waitFor();
   await guest.goto(artist.url());
   await guest.getByLabel("画家艺名").fill("乙");
   await guest.getByRole("button", { name: "确认加入" }).click();

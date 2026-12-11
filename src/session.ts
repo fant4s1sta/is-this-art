@@ -107,7 +107,7 @@ export function add(m: Mark) {
   if (unsent.length >= 96) flush();
   else if (!flushTimer) flushTimer = window.setTimeout(flush, 60);
 }
-export function enter(name: string, code?: string) {
+export function enter(name: string, code?: string, mode = "copy") {
   if (busy || online) return;
   clearTimeout(timer);
   busy = true;
@@ -123,7 +123,7 @@ export function enter(name: string, code?: string) {
     send(
       ticket
         ? { type: "join", room: ticket.code, token: ticket.token }
-        : { type: code ? "join" : "create", room: code, name },
+        : code ? { type: "join", room: code, name } : { type: "create", mode, name },
     );
   socket.onmessage = (e) => {
     const m = JSON.parse(e.data);

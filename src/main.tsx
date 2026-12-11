@@ -49,6 +49,7 @@ function Art({ art }: { art?: Reference }) {
 function Entry({ code, busy }: { code?: string; busy: boolean }) {
   const [name, setName] = useState(""),
     [room, setRoom] = useState(code || "");
+  const [selectedMode, setSelectedMode] = useState("copy");
   const [joining, setJoining] = useState(Boolean(code));
   return (
     <section className="museum">
@@ -58,7 +59,7 @@ function Entry({ code, busy }: { code?: string; busy: boolean }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          enter(name.trim(), joining ? room : undefined);
+          enter(name.trim(), joining ? room : undefined, selectedMode);
         }}
       >
         <label className="field">
@@ -71,6 +72,22 @@ function Entry({ code, busy }: { code?: string; busy: boolean }) {
             onChange={(e) => setName(e.target.value)}
           />
         </label>
+        {!joining && <fieldset className="mode-picker" disabled={busy}>
+          <legend>游戏玩法</legend>
+          <div className="mode-options">
+            {[
+              { value: "copy", title: "限时临摹", range: "1–16 人", icon: "brush" },
+              { value: "guess", title: "你画我猜", range: "2–8 人", icon: "pencil" },
+            ].map(mode => (
+              <label key={mode.value} className="mode-option">
+                <input type="radio" name="mode" aria-label={mode.title} value={mode.value}
+                  checked={selectedMode === mode.value} onChange={() => setSelectedMode(mode.value)} />
+                <img src={`/ui/${mode.icon}.png`} alt="" />
+                <span><b>{mode.title}</b><small>{mode.range}</small></span>
+              </label>
+            ))}
+          </div>
+        </fieldset>}
         {joining && (
           <div className="code">
             <button
@@ -174,24 +191,7 @@ function Lobby({
         <img src="/ui/lobby.webp" alt="" />
       </section>
       {hint && <small role="status">{hint}</small>}
-      {host ? <fieldset className="mode-picker">
-        <legend>游戏玩法</legend>
-        <div className="mode-options">
-          {[
-            { value: "copy", title: "限时临摹", range: "1–16 人", icon: "brush" },
-            { value: "guess", title: "你画我猜", range: `2–${guessMax} 人`, icon: "pencil" },
-          ].map(mode => (
-            <label key={mode.value} className="mode-option">
-              <input type="radio" name="mode" aria-label={mode.title}
-                checked={(room.mode || "copy") === mode.value}
-                disabled={!online || (mode.value === "guess" && playerCount > guessMax)}
-                onChange={() => command("mode", undefined, mode.value)} />
-              <img src={`/ui/${mode.icon}.png`} alt="" />
-              <span><b>{mode.title}</b><small>{mode.range}</small></span>
-            </label>
-          ))}
-        </div>
-      </fieldset> : <p>玩法 · {room.mode === "guess" ? "你画我猜" : "限时临摹"}</p>}
+      <p>玩法 · {room.mode === "guess" ? "你画我猜" : "限时临摹"}</p>
       {room.mode === "guess" && <small>每人画两次。猜中依次得 5、3、1 分。每有一人猜中，画家得 1 分。</small>}
       <h2>画友签到</h2>
       <ol className="roster">

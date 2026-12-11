@@ -23,8 +23,12 @@ func TestGuessMatch(t *testing.T) {
 	store = &journal{file: file}
 	defer func() { store = prev; delete(rooms, code) }()
 	ids := []string{"host", "b", "c", "d", "e"}
-	for _, id := range ids {
-		if err := record(Event{Kind: "join", Room: code, ID: id}); err != nil {
+	for i, id := range ids {
+		e := Event{Kind: "join", Room: code, ID: id}
+		if i == 0 {
+			e.Mode = "guess"
+		}
+		if err := record(e); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -40,7 +44,7 @@ func TestGuessMatch(t *testing.T) {
 		}
 	}
 	send(1, "mode", "guess", false)
-	send(0, "mode", "guess", true)
+	send(0, "mode", "copy", false)
 	send(0, "start", "", true)
 	for turn := 0; turn < len(ids)*2; turn++ {
 		i := turn % len(ids)
@@ -163,7 +167,7 @@ func TestGuessPlayerLimits(t *testing.T) {
 	store = &journal{file: file}
 	defer func() { store = prev }()
 	peerForTest := func() *peer { return &peer{out: make(chan []byte, 64)} }
-	r, host, err := join(Message{Type: "create", Name: "房主"}, peerForTest())
+	r, host, err := join(Message{Type: "create", Mode: "guess", Name: "房主"}, peerForTest())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,8 +177,8 @@ func TestGuessPlayerLimits(t *testing.T) {
 		_, _, err := join(Message{Type: "join", Room: r.Code, Name: "画友"}, peerForTest())
 		return err
 	}
-	if err := mode("guess"); err != nil {
-		t.Fatal(err)
+	if r.Mode != "guess" || mode("copy") == nil {
+		t.Fatal("expected fixed guess mode")
 	}
 	if command(r, host, Message{Type: "start"}) == nil {
 		t.Fatal("solo guess match started")
@@ -186,21 +190,6 @@ func TestGuessPlayerLimits(t *testing.T) {
 	}
 	if add() == nil {
 		t.Fatal("accepted ninth guess player")
-	}
-	if err := mode("copy"); err != nil {
-		t.Fatal(err)
-	}
-	if err := add(); err != nil {
-		t.Fatal(err)
-	}
-	if mode("guess") == nil || r.Mode != "copy" {
-		t.Fatal("switched a nine-player room to guess")
-	}
-	if err := command(r, r.Players[8], Message{Type: "leave"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := mode("guess"); err != nil {
-		t.Fatal(err)
 	}
 	if err := command(r, host, Message{Type: "start"}); err != nil {
 		t.Fatal(err)
