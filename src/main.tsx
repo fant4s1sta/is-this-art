@@ -32,7 +32,7 @@ function useReference(id: string) {
         if (active) retry = window.setTimeout(load, 2000);
       });
     }
-    load();
+    if (id) load();
     return () => { active = false; clearTimeout(retry); };
   }, [id]);
   return art?.id === id ? art : undefined;
@@ -121,6 +121,23 @@ function Top({ title, detail }: { title: string; detail?: string }) {
     </header>
   );
 }
+const playerFaces = ["🐼", "🦊", "🐨", "🐯", "🐸", "🐰", "🐶", "🐱"];
+
+function PlayerAvatar({ seat }: { seat: number }) {
+  return <span className="player-avatar" aria-hidden="true">{playerFaces[seat % playerFaces.length]}</span>;
+}
+
+function GuessScores({ room }: { room: Room }) {
+  return <ul className="guess-scores" aria-label="玩家积分">
+    {room.players.map((p, seat) => <li key={p.id} className={p.id === room.drawer ? "is-drawer" : undefined}>
+      <PlayerAvatar seat={seat} />
+      <span className="score-name" title={p.name}>{p.name}</span>
+      <strong>{p.score} 分</strong>
+      {p.id === room.drawer && <span className="drawer-label">画家</span>}
+    </li>)}
+  </ul>;
+}
+
 function Lobby({
   room,
   id,
@@ -133,6 +150,8 @@ function Lobby({
   const [hint, setHint] = useState(""),
     [confirm, setConfirm] = useState(false);
   const host = room.players[0].id === id;
+  const guessMax = 8;
+  const playerCount = room.players.length;
   async function invite() {
     try {
       await navigator.clipboard.writeText(location.href);
@@ -143,7 +162,7 @@ function Lobby({
   }
   return (
     <>
-      <Top title="游戏大厅" detail={room.players.length + " / 16 人"} />
+      <Top title="游戏大厅" detail={`${playerCount} / ${room.mode === "guess" ? guessMax : 16} 人`} />
       <section className="room-code">
         <div>
           房间号<strong>{room.code}</strong>
@@ -154,6 +173,10 @@ function Lobby({
         <img src="/ui/lobby.webp" alt="" />
       </section>
       {hint && <small role="status">{hint}</small>}
+      <label>玩法　{host ? <select aria-label="游戏玩法" value={room.mode || "copy"} disabled={!online} onChange={e => command("mode", undefined, e.target.value)}>
+        <option value="copy">限时临摹</option><option value="guess" disabled={playerCount > guessMax}>你画我猜{playerCount > guessMax ? "（最多 8 人）" : ""}</option>
+      </select> : (room.mode === "guess" ? "你画我猜" : "限时临摹")}</label>
+      {room.mode === "guess" && <small>2–8 人，每人画两次。猜中依次得 5、3、1 分。每有一人猜中，画家得 1 分。</small>}
       <h2>画友签到</h2>
       <ol className="roster">
         {room.players.map((p, i) => (
@@ -164,7 +187,7 @@ function Lobby({
               {i === 0 ? " · 房主" : ""}
               {p.online ? "" : " · 离线"}
             </b>
-            <img alt="" src={"/ui/" + icons[i % icons.length] + ".png"} />
+            {room.mode === "guess" ? <PlayerAvatar seat={i} /> : <img alt="" src={"/ui/" + icons[i % icons.length] + ".png"} />}
           </li>
         ))}
       </ol>
@@ -172,7 +195,7 @@ function Lobby({
         {host ? (
           <button
             className="action"
-            disabled={!online}
+            disabled={!online || (room.mode === "guess" && (playerCount < 2 || playerCount > guessMax))}
             onClick={() => command("start")}
           >
             开始作画
@@ -205,7 +228,7 @@ function Lobby({
     </>
   );
 }
-function Board({ room, online }: { room: Room; online: boolean }) {
+function Board({ room, online, secret }: { room: Room; online: boolean; secret?: string }) {
   const [tool, toolSet] = useState(0),
     [color, colorSet] = useState(2),
     [size, sizeSet] = useState(5),
@@ -214,7 +237,9 @@ function Board({ room, online }: { room: Room; online: boolean }) {
     bitmap = useRef<ImageData | null>(null),
     pointer = useRef<number | null>(null),
     frame = useRef(0);
-  const art = useReference(room.art);
+  const guessing = room.mode === "guess";
+  const canvasHeight = guessing ? W : H;
+  const art = useReference(guessing ? "" : room.art);
   const [picking, setPicking] = useState(false);
   const paint = () => {
     if (!frame.current)
@@ -225,13 +250,13 @@ function Board({ room, online }: { room: Room; online: boolean }) {
       });
   };
   useEffect(() => {
-    bitmap.current = redraw(myMarks());
+    bitmap.current = redraw(myMarks(), blank(canvasHeight));
     paint();
     return () => {
       cancelAnimationFrame(frame.current);
       frame.current = 0;
     };
-  }, [online, room.round]);
+  }, [online, room.round, canvasHeight]);
   useEffect(() => {
     const tick = () =>
       setSeconds(Math.max(0, Math.ceil((room.start + 60000 - now()) / 1000)));
@@ -250,8 +275,8 @@ function Board({ room, online }: { room: Room; online: boolean }) {
         Math.max(0, Math.floor(((e.clientX - b.left) * W) / b.width)),
       ),
       y: Math.min(
-        H - 1,
-        Math.max(0, Math.floor(((e.clientY - b.top) * H) / b.height)),
+        canvasHeight - 1,
+        Math.max(0, Math.floor(((e.clientY - b.top) * canvasHeight) / b.height)),
       ),
       tool,
       color,
@@ -267,19 +292,20 @@ function Board({ room, online }: { room: Room; online: boolean }) {
   function undo() {
     if (!seconds || pointer.current !== null) return;
     add({ x: 0, y: 0, size: 2, color: 0, tool: 5, t: now() - room.start });
-    bitmap.current = redraw(myMarks());
+    bitmap.current = redraw(myMarks(), blank(canvasHeight));
     paint();
     flush();
   }
   return (
     <>
       <Top
-        title="限时作画"
+        title={guessing ? "轮到你画" : "限时作画"}
         detail={
           seconds === 60 ? "01:00" : "00:" + String(seconds).padStart(2, "0")
         }
       />
-      <button
+      {guessing && <GuessScores room={room} />}
+      {guessing ? <p>本回合答案 · {secret}</p> : <button
         className="sample-art"
         aria-label="从原画取色"
         disabled={!picking || !art}
@@ -306,11 +332,11 @@ function Board({ room, online }: { room: Room; online: boolean }) {
         }}
       >
         <Art art={art} />
-      </button>
+      </button>}
       <canvas
-        className="board"
+        className={guessing ? "board square-board" : "board"}
         width={W}
-        height={H}
+        height={canvasHeight}
         ref={canvas}
         aria-label="我的画布"
         onPointerDown={(e) => {
@@ -341,8 +367,8 @@ function Board({ room, online }: { room: Room; online: boolean }) {
           ))}
         </div>
         <div className="tools">
-          <span>本题色</span>
-          {art?.colors.map((i) => (
+          <span>{guessing ? "颜料" : "本题色"}</span>
+          {(guessing ? palette.map((_, i) => i) : art?.colors)?.map((i) => (
             <button
               key={i}
               aria-label={
@@ -361,7 +387,7 @@ function Board({ room, online }: { room: Room; online: boolean }) {
           ))}
         </div>
         <div className="controls">
-          <button
+          {!guessing && <button
             aria-pressed={picking}
             style={
               color >= palette.length
@@ -375,7 +401,7 @@ function Board({ room, online }: { room: Room; online: boolean }) {
             onClick={() => setPicking(!picking)}
           >
             原画吸管
-          </button>
+          </button>}
           <label>
             笔刷粗细{" "}
             <select value={size} onChange={(e) => sizeSet(+e.target.value)}>
@@ -387,10 +413,11 @@ function Board({ room, online }: { room: Room; online: boolean }) {
           <button onClick={undo}>↶ 撤销一笔</button>
         </div>
       </section>
+      {guessing && <button className="action" disabled={!online || !seconds} onClick={() => command("seal",room.round)}>完成作画并锁定</button>}
     </>
   );
 }
-function Thumb({ marks, time }: { marks: Mark[]; time: number }) {
+function Thumb({ marks, time, height = H }: { marks: Mark[]; time: number; height?: number }) {
   const el = useRef<HTMLCanvasElement>(null);
   const cache = useRef<{
     marks: Mark[];
@@ -398,22 +425,22 @@ function Thumb({ marks, time }: { marks: Mark[]; time: number }) {
     count: number;
   } | null>(null);
   useEffect(() => {
-    if (!cache.current || cache.current.marks !== marks)
-      cache.current = { marks, image: blank(), count: 0 };
+    if (!cache.current || cache.current.marks !== marks || cache.current.image.height !== height)
+      cache.current = { marks, image: blank(height), count: 0 };
     const c = cache.current;
     if (c.count > 0 && marks[c.count - 1].t > time) {
       c.count = 0;
-      c.image = blank();
+      c.image = blank(height);
     }
     while (c.count < marks.length && marks[c.count].t <= time) {
       const m = marks[c.count];
-      if (m.tool === 5) c.image = redraw(marks.slice(0, c.count + 1));
+      if (m.tool === 5) c.image = redraw(marks.slice(0, c.count + 1), blank(height));
       else stamp(c.image, m, marks[c.count - 1], c.count);
       c.count++;
     }
     el.current?.getContext("2d")?.putImageData(c.image, 0, 0);
-  }, [marks, time]);
-  return <canvas ref={el} width={W} height={H} />;
+  }, [marks, marks.length, time, height]);
+  return <canvas ref={el} width={W} height={height} />;
 }
 const empty: Mark[] = [];
 function Results({
@@ -548,6 +575,103 @@ function Results({
     </>
   );
 }
+function GuessFields({ length, enabled, submit }: {
+  length: number; enabled: boolean; submit: (answer: string) => void;
+}) {
+  const [cells, setCells] = useState<string[]>(() => Array(length).fill(""));
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+  const composing = useRef(false);
+  const complete = cells.every(cell => Array.from(cell).length === 1 && cell.trim());
+
+  function fill(start: number, text: string) {
+    const letters = Array.from(text.trim()).slice(0, length - start);
+    setCells(previous => {
+      const next = previous.slice();
+      next.splice(start, Math.max(1, letters.length), ...(letters.length ? letters : [""]));
+      return next;
+    });
+    if (letters.length) {
+      const field = inputs.current[Math.min(start + letters.length, length - 1)];
+      field?.focus();
+      field?.select();
+    }
+  }
+
+  return <form className="guess-form" onSubmit={event => {
+    event.preventDefault();
+    if (!enabled || !complete || composing.current) return;
+    submit(cells.join(""));
+    setCells(Array(length).fill(""));
+    inputs.current[0]?.focus();
+  }}>
+    <fieldset className="guess-fields">
+      <legend>猜猜画的是什么 · {length} 个字</legend>
+      <div className="guess-letters">{cells.map((cell, i) => <input key={i}
+        aria-label={`第 ${i + 1} 个字`} ref={el => { inputs.current[i] = el; }}
+        value={cell} autoComplete="off" onFocus={e => e.target.select()}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={e => { composing.current = false; fill(i, e.currentTarget.value); }}
+        onChange={e => {
+          const text = e.target.value;
+          if (composing.current) {
+            setCells(previous => previous.map((v, j) => j === i ? text : v));
+          } else {
+            fill(i, text);
+          }
+        }}
+        onPaste={e => { e.preventDefault(); fill(i, e.clipboardData.getData("text")); }}
+        onKeyDown={e => {
+          if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+          if (e.key === "Backspace" && !cell && i > 0) {
+            e.preventDefault();
+            fill(i - 1, "");
+            inputs.current[i - 1]?.focus();
+          }
+        }}
+      />)}</div>
+    </fieldset>
+    <button className="action" disabled={!enabled || !complete}>提交猜测</button>
+  </form>;
+}
+
+function GuessGame({ room, id, online, live, secret, cards }: {
+  room: Room; id: string; online: boolean; live: Mark[]; secret: string; cards: string[];
+}) {
+  const [clock, setClock] = useState(now);
+  useEffect(() => {
+    if (!room.deadline) return;
+    const timer = window.setInterval(() => setClock(now()), 200);
+    return () => clearInterval(timer);
+  }, [room.deadline]);
+  const drawer = room.players.find(p => p.id === room.drawer);
+  const drawing = room.drawer === id;
+  const prompt = room.phase === "prompt";
+  const place = (room.winners ?? []).indexOf(id);
+  const seconds = Math.max(0, Math.ceil(((room.deadline ?? 0) - clock) / 1000));
+  if (room.phase === "over") {
+    const ranking = [...room.players].sort((a,b) => b.score-a.score);
+    return <>
+      <Top title="最终排名" detail="两轮完成" />
+      <ol className="roster">{ranking.map(p => <li key={p.id}><PlayerAvatar seat={room.players.indexOf(p)} /><b>第 {1+ranking.findIndex(q => q.score === p.score)} 名　{p.name}</b><strong>{p.score} 分</strong></li>)}</ol>
+      <button className="secondary" disabled={!online} onClick={() => command("leave")}>离开房间</button>
+    </>;
+  }
+  if (room.phase === "draw" && drawing) return <Board room={room} online={online} secret={secret} />;
+  const canEnter = !prompt && !drawing && place < 0;
+  return <>
+    <Top title={prompt ? "画家选词" : room.phase === "draw" ? "看画猜题" : "最后抢答"} detail={`第 ${Math.ceil(room.round / room.players.length)} / 2 轮`} />
+    <GuessScores room={room} />
+    <p>{drawer?.name} 作画　{prompt ? (drawing ? "选一张词卡，开始作画" : "等待画家选词") : `剩余 ${seconds} 秒`}</p>
+    {!prompt && <div className="guess-canvas"><Thumb marks={live} time={60000} height={W} /></div>}
+    {prompt && drawing && <div className="word-cards" role="group" aria-label="本回合词卡">
+      {cards.map(word => <button key={word} disabled={!online} onClick={() => command("answer", room.round, word)}>{word}</button>)}
+    </div>}
+    {canEnter && room.answerLength && <GuessFields length={room.answerLength} enabled={online && seconds > 0}
+      submit={answer => command("guess", room.round, answer)} />}
+    {place >= 0 && <p role="status">你第 {place+1} 个猜中，获得 {place === 0 ? 5 : place === 1 ? 3 : 1} 分。</p>}
+    {drawing && !prompt && <p>画布已锁定，等待猜题结束。</p>}
+  </>;
+}
 function App() {
   const screen = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -588,6 +712,8 @@ function App() {
         <Entry code={g.urlCode} busy={g.busy} />
       ) : r.phase === "lobby" ? (
         <Lobby room={r} id={id} online={g.online} />
+      ) : r.mode === "guess" ? (
+        <GuessGame key={r.round} room={r} id={id} online={g.online} live={g.live} secret={g.secret} cards={g.cards} />
       ) : r.phase === "results" ? (
         <Results room={r} id={id} films={g.films} />
       ) : (

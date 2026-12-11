@@ -49,7 +49,7 @@ func (d Drawing) marks() []Mark {
 	for _, stroke := range d.Strokes {
 		for i, point := range stroke.Points {
 			m := Mark{X: point[0], Y: point[1], Color: stroke.Color, Size: stroke.Size, Begin: i == 0}
-			if !valid(m) {
+			if !valid(m, height) {
 				panic("invalid drawing: " + d.ID)
 			}
 			marks = append(marks, m)
@@ -104,8 +104,8 @@ func loadPictures() {
 		subjectsOrder = append(subjectsOrder, d.ID)
 	}
 }
-func valid(m Mark) bool {
-	return m.Tool >= 0 && m.Tool <= 5 && m.Color >= 0 && m.Color < len(palette)+0x1000000 && m.X >= 0 && m.X < width && m.Y >= 0 && m.Y < height && (m.Size == 2 || m.Size == 5 || m.Size == 10)
+func valid(m Mark, canvasHeight int) bool {
+	return m.Tool >= 0 && m.Tool <= 5 && m.Color >= 0 && m.Color < len(palette)+0x1000000 && m.X >= 0 && m.X < width && m.Y >= 0 && m.Y < canvasHeight && (m.Size == 2 || m.Size == 5 || m.Size == 10)
 }
 func score(marks []Mark, target []rgb) int {
 	return pixelScore(renderMarks(marks), target)

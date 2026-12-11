@@ -17,14 +17,17 @@ import (
 )
 
 type Event struct {
+	DrawerID                    string `json:",omitempty"`
 	Kind, Room, Token, Name, ID string
-	Art                         string `json:",omitempty"`
+	Cards                       []string `json:",omitempty"`
+	Art                         string   `json:",omitempty"`
 	At                          int64
 	Marks                       []Mark
 	Seq                         int
 }
 type Message struct {
 	Type, Room, Name, Token string
+	Text                    string
 	Round, Seq              int
 	Marks                   []Mark
 }
@@ -41,13 +44,20 @@ type Player struct {
 	peer     *peer
 }
 type Room struct {
-	playedArt map[string]bool
-	Code      string    `json:"code"`
-	Phase     string    `json:"phase"`
-	Round     int       `json:"round"`
-	Art       string    `json:"art"`
-	Start     int64     `json:"start"`
-	Players   []*Player `json:"players"`
+	AnswerLength int      `json:"answerLength,omitempty"`
+	Mode         string   `json:"mode,omitempty"`
+	Drawer       string   `json:"drawer,omitempty"`
+	Deadline     int64    `json:"deadline,omitempty"`
+	Winners      []string `json:"winners,omitempty"`
+	cards        []string
+	answer       string
+	playedArt    map[string]bool
+	Code         string    `json:"code"`
+	Phase        string    `json:"phase"`
+	Round        int       `json:"round"`
+	Art          string    `json:"art"`
+	Start        int64     `json:"start"`
+	Players      []*Player `json:"players"`
 }
 type peer struct {
 	ws  *websocket.Conn
@@ -133,6 +143,8 @@ func apply(e Event) {
 		rooms[e.Room] = r
 	}
 	switch e.Kind {
+	case "mode", "deal", "guessStart", "answer", "seal", "correct", "advance":
+		applyGuess(r, e)
 	case "join":
 		r.Players = append(r.Players, &Player{ID: e.ID, Token: e.Token, Name: e.Name})
 	case "dissolve":
@@ -263,6 +275,13 @@ func timer(r *Room) {
 	code, round := r.Code, r.Round
 	time.AfterFunc(time.Until(time.UnixMilli(r.Start+duration)), func() { finish(code, round) })
 }
+func playerLimit(mode string) int {
+	if mode == "guess" {
+		return guessMaxPlayers
+	}
+	return 16
+}
+
 func join(m Message, c *peer) (*Room, *Player, error) {
 	code := strings.ToUpper(strings.TrimSpace(m.Room))
 	r := rooms[code]
@@ -289,7 +308,7 @@ func join(m Message, c *peer) (*Room, *Player, error) {
 			}
 		} else if r == nil {
 			return nil, nil, errors.New("找不到房间，请核对房间号")
-		} else if r.Phase != "lobby" || len(r.Players) >= 16 {
+		} else if r.Phase != "lobby" || len(r.Players) >= playerLimit(r.Mode) {
 			return nil, nil, errors.New("房间已开局或已满员")
 		}
 		name := strings.TrimSpace(m.Name)
@@ -309,6 +328,16 @@ func join(m Message, c *peer) (*Room, *Player, error) {
 	p.peer = c
 	p.Online = true
 	c.send(map[string]any{"type": "welcome", "id": p.ID, "token": p.Token, "code": code, "marks": p.Marks, "seq": p.Seq, "round": r.Round})
+	if r.Mode == "guess" && r.Drawer != "" {
+		if drawer := find(r, r.Drawer); drawer != nil {
+			c.send(map[string]any{"type": "canvas", "marks": drawer.Marks})
+		}
+		if r.Drawer == p.ID && r.Phase == "prompt" {
+			sendCards(r, p)
+		} else if r.Drawer == p.ID {
+			c.send(map[string]any{"type": "secret", "text": r.answer})
+		}
+	}
 	if r.Phase == "results" {
 		c.send(films(r))
 	}
@@ -332,6 +361,11 @@ func rematchCounts(r *Room, except *Player) (ready, remaining int) {
 
 func command(r *Room, p *Player, m Message) error {
 	now := time.Now().UnixMilli()
+	if m.Type == "mode" || r.Mode == "guess" {
+		if handled, err := guessCommand(r, p, m, now); handled {
+			return err
+		}
+	}
 	switch m.Type {
 	case "ready":
 		if m.Round != r.Round || r.Phase != "results" || p.Ready {
@@ -375,6 +409,9 @@ func command(r *Room, p *Player, m Message) error {
 			return nil
 		}
 		e := Event{Kind: "leave", Room: r.Code, ID: p.ID}
+		if r.Phase == "over" {
+			e.Kind = "depart"
+		}
 		if r.Phase == "results" {
 			e.Kind = "depart"
 			if ready, remaining := rematchCounts(r, p); remaining > 0 && ready == remaining {
@@ -402,8 +439,12 @@ func command(r *Room, p *Player, m Message) error {
 			if len(p.Marks) > 0 {
 				last = p.Marks[len(p.Marks)-1].Time
 			}
+			canvasHeight := height
+			if r.Mode == "guess" {
+				canvasHeight = width
+			}
 			for i, v := range m.Marks {
-				if !valid(v) {
+				if !valid(v, canvasHeight) {
 					return errors.New("笔迹参数无效")
 				}
 				m.Marks[i].Time = max(last, min(v.Time, int(now-r.Start)))
@@ -411,6 +452,13 @@ func command(r *Room, p *Player, m Message) error {
 			}
 			if err := record(Event{Kind: "ink", Room: r.Code, ID: p.ID, Seq: m.Seq, Marks: m.Marks}); err != nil {
 				return err
+			}
+			if r.Mode == "guess" {
+				for _, viewer := range r.Players {
+					if viewer != p && viewer.peer != nil {
+						viewer.peer.send(map[string]any{"type": "strokes", "marks": m.Marks})
+					}
+				}
 			}
 		}
 		p.peer.send(map[string]any{"type": "ack", "seq": p.Seq, "round": r.Round})
@@ -478,11 +526,21 @@ func main() {
 	if err = store.restore(apply); err != nil {
 		log.Fatal(err)
 	}
+	mu.Lock()
 	for _, r := range rooms {
-		if r.Phase == "draw" {
+		if r.Mode == "guess" {
+			// Rooms saved by the free-text version may be waiting for an answer.
+			if r.Phase == "prompt" && len(r.cards) == 0 {
+				if err := record(Event{Kind: "deal", Room: r.Code, Cards: drawCards()}); err != nil {
+					log.Fatal(err)
+				}
+			}
+			scheduleGuess(r)
+		} else if r.Phase == "draw" {
 			timer(r)
 		}
 	}
+	mu.Unlock()
 	http.HandleFunc("GET /art/{id}", func(w http.ResponseWriter, r *http.Request) {
 		drawing, ok := drawingJSON[r.PathValue("id")]
 		if !ok {

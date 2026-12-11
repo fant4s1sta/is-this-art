@@ -25,7 +25,7 @@ func TestSampledColorUsesExactRGBInScore(t *testing.T) {
 	}
 	color := rgb{18, 52, 86}
 	mark := Mark{X: 16, Y: 12, Tool: 0, Color: len(palette) + 0x123456, Size: 2, Begin: true}
-	if !valid(mark) {
+	if !valid(mark, height) {
 		t.Fatal("eyedropper color rejected")
 	}
 	for y := mark.Y - 2; y <= mark.Y+2; y++ {

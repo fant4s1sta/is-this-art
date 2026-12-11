@@ -22,8 +22,8 @@ export type Mark = {
   begin?: boolean;
   t: number;
 };
-export function blank() {
-  const image = new ImageData(W, H);
+export function blank(height = H) {
+  const image = new ImageData(W, height);
   for (let i = 0; i < image.data.length; i += 4)
     image.data.set([255, 253, 245, 255], i);
   return image;
@@ -46,7 +46,7 @@ export function stamp(
   for (let s = 1; s <= steps; s++) {
     const x = Math.round(from.x + ((m.x - from.x) * s) / steps),
       y = Math.round(from.y + ((m.y - from.y) * s) / steps);
-    for (let yy = Math.max(0, y - r); yy <= Math.min(H - 1, y + r); yy++)
+    for (let yy = Math.max(0, y - r); yy <= Math.min(im.height - 1, y + r); yy++)
       for (let xx = Math.max(0, x - r); xx <= Math.min(W - 1, x + r); xx++) {
         if ((xx - x) ** 2 + (yy - y) ** 2 > r * r) continue;
         if (m.tool === 3 && (xx * 31 + yy * 97 + index * 53 + s * 7) % 19 !== 0)

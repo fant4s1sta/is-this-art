@@ -626,3 +626,68 @@ header, .room-code div, .roster li, .rank-row {
   .placard { min-height: 58px; transform: none; }
   #personal { padding-block: 2px; }
 }
+.square-board { aspect-ratio: 1; }
+.guess-canvas canvas { display: block; width: 100%; image-rendering: pixelated; }
+.guess-form { display: grid; gap: 12px; }
+.word-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.word-cards button {
+  padding: 18px 8px;
+  min-height: 84px;
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  background: #fffdf5;
+  box-shadow: 2px 3px 0 var(--ink);
+  font-size: 20px;
+}
+.word-cards button:active { transform: translateY(2px); box-shadow: none; }
+.guess-fields { min-width: 0; border: 0; margin: 0; padding: 0; }
+.guess-fields legend { padding: 0; font-size: 14px; }
+.guess-letters { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.guess-letters input {
+  width: clamp(36px, 10vw, 44px);
+  height: 46px;
+  padding: 0 2px;
+  text-align: center;
+  color: var(--ink);
+  background: #fffcf4;
+  border: 1px solid #978971;
+  border-radius: 5px;
+  font-size: 22px;
+}
+.player-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #fffaf0;
+  font: 19px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+.lobby .player-avatar { margin-left: auto; }
+.guess-scores {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.guess-scores li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 3px 5px;
+  background: #f2e9da;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.guess-scores .is-drawer { background: #dbe3fa; }
+.score-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guess-scores strong { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.drawer-label { color: var(--blue); font-size: 11px; white-space: nowrap; }

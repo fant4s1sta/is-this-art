@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { chromium } from "playwright-core";
+import { launchGame } from "./helpers.mjs";
+
+test("four-player guess match with early and late guesses, two rotations and final standings", async t => {
+  const url = await launchGame(t);
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_PATH ? undefined : "chrome",
+    executablePath: process.env.CHROME_PATH,
+  });
+  t.after(() => browser.close());
+  const artist = await browser.newPage();
+  const guest = await browser.newPage();
+  await artist.goto(url);
+  await artist.getByLabel("画家艺名").fill("甲");
+  await artist.getByText("创建房间", { exact: true }).click();
+  await artist.getByLabel("游戏玩法").selectOption("guess");
+  const guestReceived = [];
+  guest.on("websocket", socket => socket.on("framereceived", frame => guestReceived.push(JSON.parse(frame.payload))));
+  await guest.goto(artist.url());
+  await guest.getByLabel("画家艺名").fill("乙");
+  await guest.getByText("确认加入").click();
+  const players = [artist, guest];
+  const names = ["甲", "乙", "丙", "丁"];
+  for (const name of names.slice(2)) {
+    const page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
+    await page.goto(artist.url());
+    await page.getByLabel("画家艺名").fill(name);
+    await page.getByText("确认加入").click();
+    await page.getByText("等待房主开始作画…").waitFor();
+    players.push(page);
+  }
+  await artist.getByText("开始作画").click();
+  const cards = artist.getByRole("group", { name: "本回合词卡" }).getByRole("button");
+  await cards.nth(3).waitFor();
+  const hand = await cards.allTextContents();
+  assert.equal(new Set(hand).size, 4);
+  await guest.getByText(/等待画家选词/).waitFor();
+  assert.equal(await guest.locator(".word-cards button").count(), 0);
+  assert.ok(hand.every(word => !JSON.stringify(guestReceived).includes(word)));
+  await artist.reload();
+  await cards.nth(3).waitFor();
+  assert.deepEqual(await cards.allTextContents(), hand);
+  await cards.nth(2).click();
+  const canvas = guest.locator(".guess-canvas canvas");
+  const snapshot = () => canvas.evaluate(c => c.toDataURL());
+  const before = await snapshot();
+  await artist.getByLabel("我的画布").click();
+  await guest.waitForFunction(blank => document.querySelector(".guess-canvas canvas")?.toDataURL() !== blank, before);
+  await guest.reload();
+  assert.notEqual(await snapshot(), before);
+  const fields = guest.getByRole("group", { name: /猜猜画的是什么/ }).getByRole("textbox");
+  const letters = Array.from(hand[2]);
+  assert.equal(await fields.count(), letters.length);
+  assert.ok(await guest.getByText("提交猜测").isDisabled());
+  await fields.first().focus();
+  const ime = await guest.context().newCDPSession(guest);
+  await ime.send("Input.imeSetComposition", { text: "pinyin", selectionStart: 6, selectionEnd: 6 });
+  assert.ok(await fields.first().evaluate(el => el === document.activeElement));
+  await ime.send("Input.insertText", { text: hand[2] });
+  assert.deepEqual(await fields.evaluateAll(inputs => inputs.map(input => input.value)), letters);
+  await guest.getByText("提交猜测").click();
+  await guest.getByText(/获得 5 分/).waitFor();
+  await artist.getByText("完成作画并锁定").click();
+  await guest.getByText("最后抢答").waitFor();
+  await artist.getByText("画布已锁定，等待猜题结束。").waitFor();
+  assert.equal(await artist.getByLabel("我的画布").count(), 0);
+  async function guess(page, answer, points) {
+    await page.getByLabel("第 1 个字", { exact: true }).fill(answer);
+    await page.getByRole("button", { name: "提交猜测" }).click();
+    await page.getByText(new RegExp("获得 " + points + " 分")).waitFor();
+  }
+  await guess(players[2], hand[2], 3);
+  await guess(players[3], hand[2], 1);
+  for (const page of players) {
+    const list = page.getByRole("list", { name: "玩家积分" });
+    await list.locator("li").last().getByText("1 分").waitFor();
+    assert.deepEqual(await list.locator("strong").allTextContents(), ["3 分", "5 分", "3 分", "1 分"]);
+    assert.equal(new Set(await list.locator(".player-avatar").allTextContents()).size, 4);
+  }
+  const scores = [3, 5, 3, 1];
+  for (let turn = 1; turn < players.length * 2; turn++) {
+    const drawer = players[turn % players.length];
+    const next = (turn + 1) % players.length;
+    const card = drawer.getByRole("group", { name: "本回合词卡" }).getByRole("button").first();
+    await card.waitFor({ timeout: 40000 });
+    const answer = await card.innerText();
+    await card.click();
+    await drawer.getByLabel("我的画布").click();
+    if (turn !== 1) await drawer.getByText("完成作画并锁定").click();
+    await players[next].getByText("最后抢答").waitFor({ timeout: 65000 });
+    await guess(players[next], answer, 5);
+    scores[next] += 5;
+    scores[turn % players.length] += 1;
+  }
+  for (const page of players) {
+    await page.getByRole("heading", { name: "最终排名" }).waitFor({ timeout: 40000 });
+    const rows = page.locator(".roster li");
+    const ordered = scores.toSorted((a,b) => b-a);
+    assert.deepEqual(await rows.locator("strong").allTextContents(), ordered.map(n => n + " 分"));
+    for (const [i, name] of names.entries()) {
+      await rows.getByText("第 " + (ordered.indexOf(scores[i])+1) + " 名　" + name, { exact: true }).waitFor();
+    }
+  }
+});

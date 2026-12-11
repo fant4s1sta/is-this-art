@@ -9,6 +9,11 @@ export type Player = {
   score: number;
 };
 export type Room = {
+  mode?: string;
+  drawer?: string;
+  answerLength?: number;
+  deadline?: number;
+  winners?: string[];
   code: string;
   round: number;
   phase: string;
@@ -49,6 +54,8 @@ let films: Record<string, Mark[]> = {},
   unsent: Mark[] = [],
   ack = 0,
   sent = 0;
+let live: Mark[] = [], secret = "";
+let hand: { round: number; words: string[] } | undefined;
 const listeners = new Set<() => void>();
 function notify() {
   for (const listener of listeners) listener();
@@ -121,6 +128,7 @@ export function enter(name: string, code?: string) {
     const m = JSON.parse(e.data);
     switch (m.type) {
       case "welcome": {
+        hand = undefined;
         const prior = ticket;
         ticket = {
           code: m.code,
@@ -148,6 +156,8 @@ export function enter(name: string, code?: string) {
       }
       case "state": {
         room = m.room as Room;
+        if (room.phase === "prompt") { live = []; secret = ""; }
+        if (room.mode === "guess") error = "";
         offset = m.now - Date.now();
         if (ticket && ticket.round !== room.round) {
           ticket.round = room.round;
@@ -175,6 +185,18 @@ export function enter(name: string, code?: string) {
           pump();
         }
         return;
+      case "canvas":
+        live = m.marks ?? [];
+        break;
+      case "strokes":
+        live.push(...m.marks);
+        break;
+      case "cards":
+        hand = { round: m.round, words: m.words };
+        break;
+      case "secret":
+        secret = m.text;
+        break;
       case "films":
         films = Object.fromEntries(
           Object.entries(m.lines).map(([k, v]) => [k, v ?? []]),
@@ -226,8 +248,9 @@ export function enter(name: string, code?: string) {
 export function now() {
   return Date.now() + offset;
 }
-export function command(type: string, round?: number) {
-  send({ type, round });
+export function command(type: string, round?: number, text?: string) {
+  if (type === "seal") flush();
+  send({ type, round, text, seq: ticket?.pending.at(-1)?.seq ?? ack });
 }
 export const myMarks = () => mine;
 export function useGame() {
@@ -242,5 +265,5 @@ export function useGame() {
       window.removeEventListener("pagehide", flush);
     };
   }, []);
-  return { ticket, room, online, error, busy, films, urlCode };
+  return { ticket, room, online, error, busy, films, urlCode, live, secret, cards: room && room.phase === "prompt" && ticket?.id === room.drawer && hand?.round === room.round ? hand.words : [] };
 }
