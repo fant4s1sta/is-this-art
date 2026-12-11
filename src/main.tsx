@@ -229,15 +229,15 @@ function Lobby({
   );
 }
 function Board({ room, online, secret }: { room: Room; online: boolean; secret?: string }) {
+  const guessing = room.mode === "guess";
   const [tool, toolSet] = useState(0),
-    [color, colorSet] = useState(2),
+    [color, colorSet] = useState(guessing ? palette.length : 2),
     [size, sizeSet] = useState(5),
     [seconds, setSeconds] = useState(60);
   const canvas = useRef<HTMLCanvasElement>(null),
     bitmap = useRef<ImageData | null>(null),
     pointer = useRef<number | null>(null),
     frame = useRef(0);
-  const guessing = room.mode === "guess";
   const canvasHeight = guessing ? W : H;
   const art = useReference(guessing ? "" : room.art);
   const [picking, setPicking] = useState(false);
@@ -366,9 +366,9 @@ function Board({ room, online, secret }: { room: Room; online: boolean; secret?:
             </button>
           ))}
         </div>
-        <div className="tools">
-          <span>{guessing ? "颜料" : "本题色"}</span>
-          {(guessing ? palette.map((_, i) => i) : art?.colors)?.map((i) => (
+        {!guessing && <div className="tools">
+          <span>本题色</span>
+          {art?.colors.map((i) => (
             <button
               key={i}
               aria-label={
@@ -385,9 +385,15 @@ function Board({ room, online, secret }: { room: Room; online: boolean; secret?:
               onClick={() => colorSet(i)}
             />
           ))}
-        </div>
+        </div>}
         <div className="controls">
-          {!guessing && <button
+          {guessing ? <label>
+            画笔颜色
+            <input type="color"
+              value={"#" + (color - palette.length).toString(16).padStart(6, "0")}
+              onChange={e => colorSet(palette.length + Number.parseInt(e.target.value.slice(1), 16))}
+            />
+          </label> : <button
             aria-pressed={picking}
             style={
               color >= palette.length

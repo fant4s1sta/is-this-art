@@ -104,3 +104,37 @@ test("four-player guess match with early and late guesses, two rotations and fin
     }
   }
 });
+
+test("artist can choose an arbitrary RGB color and viewers recover it on reload", async t => {
+  const url = await launchGame(t);
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_PATH ? undefined : "chrome",
+    executablePath: process.env.CHROME_PATH,
+  });
+  t.after(() => browser.close());
+  const artist = await browser.newPage();
+  const guest = await browser.newPage();
+  await artist.goto(url);
+  await artist.getByLabel("画家艺名").fill("甲");
+  await artist.getByRole("button", { name: "创建房间" }).click();
+  await artist.getByLabel("游戏玩法").selectOption("guess");
+  await guest.goto(artist.url());
+  await guest.getByLabel("画家艺名").fill("乙");
+  await guest.getByRole("button", { name: "确认加入" }).click();
+  await artist.getByRole("button", { name: "开始作画" }).click();
+  await artist.locator(".word-cards button").first().click();
+  await artist.getByLabel("画笔颜色").fill("#4a27cf");
+  await artist.getByLabel("我的画布").click();
+  async function expectColor(page, selector) {
+    await page.waitForFunction(selector => {
+      const canvas = document.querySelector(selector);
+      if (!canvas) return false;
+      const [r,g,b] = canvas.getContext("2d").getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+      return r === 0x4a && g === 0x27 && b === 0xcf;
+    }, selector);
+  }
+  await expectColor(artist, ".board");
+  await expectColor(guest, ".guess-canvas canvas");
+  await guest.reload();
+  await expectColor(guest, ".guess-canvas canvas");
+});

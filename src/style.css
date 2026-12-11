@@ -361,6 +361,13 @@ h2 {
   align-items: center;
   justify-content: center;
 }
+.controls input[type="color"] {
+  margin-left: 4px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  cursor: pointer;
+}
 .controls select {
   background: transparent;
   border: 0;
