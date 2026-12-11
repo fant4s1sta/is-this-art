@@ -74,15 +74,16 @@ test("four-player guess match with early and late guesses, two rotations and fin
   async function guess(page, answer, points) {
     await page.getByLabel("第 1 个字", { exact: true }).fill(answer);
     await page.getByRole("button", { name: "提交猜测" }).click();
-    await page.getByText(new RegExp("获得 " + points + " 分")).waitFor();
+    if (points) await page.getByText(new RegExp("获得 " + points + " 分")).waitFor();
   }
   await guess(players[2], hand[2], 3);
-  await guess(players[3], hand[2], 1);
+  await guess(players[3], hand[2]);
+  await guest.locator(".word-cards button").first().waitFor({ timeout: 3000 });
   for (const page of players) {
     const list = page.getByRole("list", { name: "玩家积分" });
     await list.locator("li").last().getByText("1 分").waitFor();
     assert.deepEqual(await list.locator("strong").allTextContents(), ["3 分", "5 分", "3 分", "1 分"]);
-    assert.equal(await list.getByText("✓ 猜中").count(), 3);
+    assert.equal(await list.getByText("✓ 猜中").count(), 0);
     assert.equal(new Set(await list.locator(".player-avatar").allTextContents()).size, 4);
   }
   const scores = [3, 5, 3, 1];
@@ -95,11 +96,24 @@ test("four-player guess match with early and late guesses, two rotations and fin
     const answer = await card.innerText();
     await card.click();
     await drawer.getByLabel("我的画布").click();
-    if (turn !== 1) await drawer.getByText("完成作画并锁定").click();
-    await players[next].getByText("最后抢答").waitFor({ timeout: 65000 });
-    await guess(players[next], answer, 5);
-    scores[next] += 5;
-    scores[turn % players.length] += 1;
+    if (turn === 1) {
+      // With missing guesses both the draw and the final guessing window expire normally.
+      await players[next].getByText("最后抢答").waitFor({ timeout: 65000 });
+      await guess(players[next], answer, 5);
+      scores[next] += 5;
+      scores[turn % players.length] += 1;
+    } else {
+      for (const [index, points] of [5, 3, 1].entries()) {
+        const guesser = (next + index) % players.length;
+        await guess(players[guesser], answer, index < 2 ? points : undefined);
+        scores[guesser] += points;
+        scores[turn % players.length] += 1;
+      }
+      const destination = turn + 1 === players.length * 2
+        ? drawer.getByRole("heading", { name: "最终排名" })
+        : players[next].locator(".word-cards button").first();
+      await destination.waitFor({ timeout: 3000 });
+    }
   }
   for (const page of players) {
     await page.getByRole("heading", { name: "最终排名" }).waitFor({ timeout: 40000 });

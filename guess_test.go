@@ -95,12 +95,6 @@ func TestGuessMatch(t *testing.T) {
 				t.Fatalf("rank %d gained %d, want %d", rank, got, want)
 			}
 		}
-		if len(r.Winners) != 4 {
-			t.Fatal(r.Winners)
-		}
-		if err := guessChange(r, Event{Kind: "advance", At: r.Deadline}); err != nil {
-			t.Fatal(err)
-		}
 	}
 	verify := func(r *Room) {
 		t.Helper()

@@ -535,7 +535,14 @@ func main() {
 					log.Fatal(err)
 				}
 			}
-			scheduleGuess(r)
+			// Older games could still be counting down after everyone guessed.
+			if (r.Phase == "draw" || r.Phase == "guess") && len(r.Winners) == len(r.Players)-1 {
+				if err := guessChange(r, Event{Kind: "advance"}); err != nil {
+					log.Fatal(err)
+				}
+			} else {
+				scheduleGuess(r)
+			}
 		} else if r.Phase == "draw" {
 			timer(r)
 		}

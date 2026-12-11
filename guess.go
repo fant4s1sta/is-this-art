@@ -39,6 +39,10 @@ func applyGuess(r *Room, e Event) {
 	case "mode":
 		r.Mode = e.Name
 	case "guessStart", "advance":
+		// An early advance records the last correct guess and the next hand atomically.
+		if e.ID != "" {
+			awardGuess(r, e.ID, e.DrawerID)
+		}
 		if r.Round == 2*len(r.Players) {
 			r.Phase = "over"
 			r.Deadline = 0
@@ -67,20 +71,24 @@ func applyGuess(r *Room, e Event) {
 		r.Phase = "guess"
 		r.Deadline = e.At + guessWindow
 	case "correct":
-		points := 1
-		switch len(r.Winners) {
-		case 0:
-			points = 5
-		case 1:
-			points = 3
-		}
-		find(r, e.ID).Score += points
-		// Older journal entries awarded only the guesser.
-		if e.DrawerID != "" {
-			find(r, e.DrawerID).Score++
-		}
-		r.Winners = append(r.Winners, e.ID)
+		awardGuess(r, e.ID, e.DrawerID)
 	}
+}
+
+func awardGuess(r *Room, guesserID, drawerID string) {
+	points := 1
+	switch len(r.Winners) {
+	case 0:
+		points = 5
+	case 1:
+		points = 3
+	}
+	find(r, guesserID).Score += points
+	// Older journal entries awarded only the guesser.
+	if drawerID != "" {
+		find(r, drawerID).Score++
+	}
+	r.Winners = append(r.Winners, guesserID)
 }
 
 // Persist phase boundaries so restarting during a turn preserves the deadline.
@@ -189,7 +197,12 @@ func guessCommand(r *Room, p *Player, m Message, now int64) (bool, error) {
 		if !strings.EqualFold(value, r.answer) {
 			return true, errors.New("还没猜中，再试一次")
 		}
-		if err := record(Event{Kind: "correct", Room: r.Code, ID: p.ID, DrawerID: r.Drawer}); err != nil {
+		e := Event{Kind: "correct", Room: r.Code, ID: p.ID, DrawerID: r.Drawer}
+		if len(r.Winners)+1 == len(r.Players)-1 {
+			e.Kind = "advance"
+			return true, guessChange(r, e)
+		}
+		if err := record(e); err != nil {
 			return true, err
 		}
 		state(r)
