@@ -55,7 +55,8 @@ let films: Record<string, Mark[]> = {},
   ack = 0,
   sent = 0;
 let live: Mark[] = [], secret = "";
-let hand: { round: number; words: string[] } | undefined;
+export type CardHand = { round: number; words: string[]; refreshesLeft: number };
+let hand: CardHand | undefined;
 const listeners = new Set<() => void>();
 function notify() {
   for (const listener of listeners) listener();
@@ -192,7 +193,7 @@ export function enter(name: string, code?: string) {
         live.push(...m.marks);
         break;
       case "cards":
-        hand = { round: m.round, words: m.words };
+        hand = { round: m.round, words: m.words, refreshesLeft: m.refreshesLeft };
         break;
       case "secret":
         secret = m.text;
@@ -265,5 +266,5 @@ export function useGame() {
       window.removeEventListener("pagehide", flush);
     };
   }, []);
-  return { ticket, room, online, error, busy, films, urlCode, live, secret, cards: room && room.phase === "prompt" && ticket?.id === room.drawer && hand?.round === room.round ? hand.words : [] };
+  return { ticket, room, online, error, busy, films, urlCode, live, secret, hand: room && room.phase === "prompt" && ticket?.id === room.drawer && hand?.round === room.round ? hand : undefined };
 }

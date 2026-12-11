@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { W, H, palette, blank, stamp, redraw } from "./paint";
 import type { Mark } from "./paint";
 import { useGame, enter, command, add, flush, myMarks, now } from "./session";
-import type { Room } from "./session";
+import type { Room, CardHand } from "./session";
 import { reference, type Reference } from "./score";
 import "./style.css";
 
@@ -641,8 +641,8 @@ function GuessFields({ length, enabled, submit }: {
   </form>;
 }
 
-function GuessGame({ room, id, online, live, secret, cards }: {
-  room: Room; id: string; online: boolean; live: Mark[]; secret: string; cards: string[];
+function GuessGame({ room, id, online, live, secret, hand }: {
+  room: Room; id: string; online: boolean; live: Mark[]; secret: string; hand?: CardHand;
 }) {
   const [clock, setClock] = useState(now);
   useEffect(() => {
@@ -670,9 +670,15 @@ function GuessGame({ room, id, online, live, secret, cards }: {
     <GuessScores room={room} />
     <p>{drawer?.name} 作画　{prompt ? (drawing ? "选一张词卡，开始作画" : "等待画家选词") : `剩余 ${seconds} 秒`}</p>
     {!prompt && <div className="guess-canvas"><Thumb marks={live} time={60000} height={W} /></div>}
-    {prompt && drawing && <div className="word-cards" role="group" aria-label="本回合词卡">
-      {cards.map(word => <button key={word} disabled={!online} onClick={() => command("answer", room.round, word)}>{word}</button>)}
-    </div>}
+    {prompt && drawing && hand && <>
+      <div className="word-cards" role="group" aria-label="本回合词卡">
+        {hand.words.map(word => <button key={word} disabled={!online} onClick={() => command("answer", room.round, word)}>{word}</button>)}
+      </div>
+      <button className="secondary" disabled={!online || !hand.refreshesLeft}
+        onClick={() => command("refreshCards", room.round, hand.words[0])}>
+        刷新词卡（剩余 {hand.refreshesLeft} 次）
+      </button>
+    </>}
     {canEnter && room.answerLength && <GuessFields length={room.answerLength} enabled={online && seconds > 0}
       submit={answer => command("guess", room.round, answer)} />}
     {place >= 0 && <p role="status">你第 {place+1} 个猜中，获得 {place === 0 ? 5 : place === 1 ? 3 : 1} 分。</p>}
@@ -720,7 +726,7 @@ function App() {
       ) : r.phase === "lobby" ? (
         <Lobby room={r} id={id} online={g.online} />
       ) : r.mode === "guess" ? (
-        <GuessGame key={r.round} room={r} id={id} online={g.online} live={g.live} secret={g.secret} cards={g.cards} />
+        <GuessGame key={r.round} room={r} id={id} online={g.online} live={g.live} secret={g.secret} hand={g.hand} />
       ) : r.phase === "results" ? (
         <Results room={r} id={id} films={g.films} />
       ) : (

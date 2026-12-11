@@ -12,28 +12,39 @@ import (
 
 const guessWindow = 30000
 const guessMaxPlayers = 8
+const handSize = 4
+const maxRefreshes = 3
 
 //go:embed art/words.txt
 var wordList string
 var words = strings.Fields(wordList)
 
-func drawCards() []string {
-	order := rand.Perm(len(words))
-	cards := make([]string, 4)
-	for i := range cards {
-		cards[i] = words[order[i]]
+func drawCards(excluded []string) []string {
+	cards := make([]string, 0, handSize)
+	for _, i := range rand.Perm(len(words)) {
+		if !slices.Contains(excluded, words[i]) {
+			cards = append(cards, words[i])
+			if len(cards) == handSize {
+				break
+			}
+		}
 	}
 	return cards
 }
 
+func (r *Room) refreshesLeft() int { return maxRefreshes - len(r.discardedCards)/handSize }
+
 func sendCards(r *Room, p *Player) {
 	if p.peer != nil {
-		p.peer.send(map[string]any{"type": "cards", "round": r.Round, "words": r.cards})
+		p.peer.send(map[string]any{"type": "cards", "round": r.Round, "words": r.cards, "refreshesLeft": r.refreshesLeft()})
 	}
 }
 
 func applyGuess(r *Room, e Event) {
 	switch e.Kind {
+	case "refreshCards":
+		r.discardedCards = append(r.discardedCards, r.cards...)
+		r.cards = e.Cards
 	case "deal":
 		r.cards = e.Cards
 	case "mode":
@@ -54,6 +65,7 @@ func applyGuess(r *Room, e Event) {
 		r.Start, r.Deadline = 0, 0
 		r.answer = ""
 		r.AnswerLength = 0
+		r.discardedCards = nil
 		r.cards = e.Cards
 		r.Winners = nil
 		for _, p := range r.Players {
@@ -118,7 +130,7 @@ func scheduleGuess(r *Room) {
 func guessChange(r *Room, e Event) error {
 	e.Room = r.Code
 	if (e.Kind == "guessStart" || e.Kind == "advance") && r.Round < 2*len(r.Players) {
-		e.Cards = drawCards()
+		e.Cards = drawCards(nil)
 	}
 	if err := record(e); err != nil {
 		return err
@@ -165,6 +177,20 @@ func guessCommand(r *Room, p *Player, m Message, now int64) (bool, error) {
 	}
 	value := strings.TrimSpace(m.Text)
 	switch m.Type {
+	case "refreshCards":
+		if r.Phase != "prompt" || r.Drawer != p.ID || r.refreshesLeft() == 0 {
+			return true, errors.New("当前无法刷新词卡")
+		}
+		// A repeated click for an old hand must not spend another refresh.
+		if !slices.Contains(r.cards, value) {
+			return true, nil
+		}
+		excluded := slices.Concat(r.discardedCards, r.cards)
+		if err := record(Event{Kind: "refreshCards", Room: r.Code, Cards: drawCards(excluded)}); err != nil {
+			return true, err
+		}
+		sendCards(r, p)
+		return true, nil
 	case "answer":
 		if r.Phase != "prompt" || r.Drawer != p.ID || !slices.Contains(r.cards, value) {
 			return true, errors.New("请从本回合的四张词卡中选择一张")

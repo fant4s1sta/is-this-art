@@ -34,14 +34,25 @@ test("four-player guess match with early and late guesses, two rotations and fin
   await artist.getByText("开始作画").click();
   const cards = artist.getByRole("group", { name: "本回合词卡" }).getByRole("button");
   await cards.nth(3).waitFor();
+  const seen = new Set(await cards.allTextContents());
+  for (let remaining = 3; remaining > 0; remaining--) {
+    await artist.getByRole("button", { name: `刷新词卡（剩余 ${remaining} 次）` }).click();
+    await artist.getByRole("button", { name: `刷新词卡（剩余 ${remaining - 1} 次）` }).waitFor();
+    for (const word of await cards.allTextContents()) {
+      assert.ok(!seen.has(word));
+      seen.add(word);
+    }
+  }
+  assert.equal(seen.size, 16);
   const hand = await cards.allTextContents();
-  assert.equal(new Set(hand).size, 4);
   await guest.getByText(/等待画家选词/).waitFor();
   assert.equal(await guest.locator(".word-cards button").count(), 0);
-  assert.ok(hand.every(word => !JSON.stringify(guestReceived).includes(word)));
+  assert.ok([...seen].every(word => !JSON.stringify(guestReceived).includes(word)));
+  assert.equal(await guest.getByRole("button", {name: /刷新词卡/}).count(), 0);
   await artist.reload();
   await cards.nth(3).waitFor();
   assert.deepEqual(await cards.allTextContents(), hand);
+  assert.ok(await artist.getByRole("button", {name: "刷新词卡（剩余 0 次）"}).isDisabled());
   await cards.nth(2).click();
   const canvas = guest.locator(".guess-canvas canvas");
   const snapshot = () => canvas.evaluate(c => c.toDataURL());
@@ -93,6 +104,7 @@ test("four-player guess match with early and late guesses, two rotations and fin
     const card = drawer.getByRole("group", { name: "本回合词卡" }).getByRole("button").first();
     await card.waitFor({ timeout: 40000 });
     assert.equal(await drawer.getByText("✓ 猜中").count(), 0);
+    assert.ok(await drawer.getByRole("button", {name: "刷新词卡（剩余 3 次）"}).isEnabled());
     const answer = await card.innerText();
     await card.click();
     await drawer.getByLabel("我的画布").click();

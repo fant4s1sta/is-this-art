@@ -55,12 +55,35 @@ func TestGuessMatch(t *testing.T) {
 				t.Fatal("invalid hand", r.cards)
 			}
 		}
+		if r.refreshesLeft() != maxRefreshes {
+			t.Fatal("new turn must reset refreshes")
+		}
 		if turn == 0 {
+			send(1, "refreshCards", r.cards[0], false)
+			var seen []string
+			for n := maxRefreshes; n > 0; n-- {
+				old := r.cards[0]
+				seen = append(seen, r.cards...)
+				send(i, "refreshCards", old, true)
+				if n > 1 {
+					send(i, "refreshCards", old, true)
+				}
+				if r.refreshesLeft() != n-1 || len(r.cards) != handSize {
+					t.Fatal("incorrect refresh")
+				}
+				for _, w := range r.cards {
+					if slices.Contains(seen, w) {
+						t.Fatal("repeated card", w)
+					}
+				}
+			}
+			send(i, "refreshCards", r.cards[0], false)
+			send(i, "answer", seen[0], false)
 			delete(rooms, code)
 			if err := store.restore(apply); err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(r.cards, rooms[code].cards) {
+			if !slices.Equal(r.cards, rooms[code].cards) || rooms[code].refreshesLeft() != 0 {
 				t.Fatal("restore changed hand")
 			}
 			rooms[code] = r
@@ -116,8 +139,8 @@ func TestGuessMatch(t *testing.T) {
 }
 
 func TestWordBank(t *testing.T) {
-	if len(words) < 4 {
-		t.Fatal("need at least four words")
+	if len(words) < handSize*(1+maxRefreshes) {
+		t.Fatal("word bank too small to refresh without repeats")
 	}
 	seen := map[string]bool{}
 	for _, w := range words {

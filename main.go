@@ -44,20 +44,21 @@ type Player struct {
 	peer     *peer
 }
 type Room struct {
-	AnswerLength int      `json:"answerLength,omitempty"`
-	Mode         string   `json:"mode,omitempty"`
-	Drawer       string   `json:"drawer,omitempty"`
-	Deadline     int64    `json:"deadline,omitempty"`
-	Winners      []string `json:"winners,omitempty"`
-	cards        []string
-	answer       string
-	playedArt    map[string]bool
-	Code         string    `json:"code"`
-	Phase        string    `json:"phase"`
-	Round        int       `json:"round"`
-	Art          string    `json:"art"`
-	Start        int64     `json:"start"`
-	Players      []*Player `json:"players"`
+	AnswerLength   int      `json:"answerLength,omitempty"`
+	Mode           string   `json:"mode,omitempty"`
+	Drawer         string   `json:"drawer,omitempty"`
+	Deadline       int64    `json:"deadline,omitempty"`
+	Winners        []string `json:"winners,omitempty"`
+	cards          []string
+	discardedCards []string
+	answer         string
+	playedArt      map[string]bool
+	Code           string    `json:"code"`
+	Phase          string    `json:"phase"`
+	Round          int       `json:"round"`
+	Art            string    `json:"art"`
+	Start          int64     `json:"start"`
+	Players        []*Player `json:"players"`
 }
 type peer struct {
 	ws  *websocket.Conn
@@ -143,7 +144,7 @@ func apply(e Event) {
 		rooms[e.Room] = r
 	}
 	switch e.Kind {
-	case "mode", "deal", "guessStart", "answer", "seal", "correct", "advance":
+	case "mode", "deal", "refreshCards", "guessStart", "answer", "seal", "correct", "advance":
 		applyGuess(r, e)
 	case "join":
 		r.Players = append(r.Players, &Player{ID: e.ID, Token: e.Token, Name: e.Name})
@@ -531,7 +532,7 @@ func main() {
 		if r.Mode == "guess" {
 			// Rooms saved by the free-text version may be waiting for an answer.
 			if r.Phase == "prompt" && len(r.cards) == 0 {
-				if err := record(Event{Kind: "deal", Room: r.Code, Cards: drawCards()}); err != nil {
+				if err := record(Event{Kind: "deal", Room: r.Code, Cards: drawCards(nil)}); err != nil {
 					log.Fatal(err)
 				}
 			}
