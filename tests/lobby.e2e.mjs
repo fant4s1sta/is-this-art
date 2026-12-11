@@ -71,6 +71,14 @@ test("inline entry, mobile artwork, guest departure and host dissolution", async
     await guest.getByRole("heading", { name: "游戏大厅" }).waitFor();
   }
   await join();
+  const guessMode = host.getByRole("radio", { name: "你画我猜" });
+  const copyMode = host.getByRole("radio", { name: "限时临摹" });
+  assert.ok(await copyMode.isChecked());
+  await guessMode.click();
+  await guest.getByText("玩法 · 你画我猜").waitFor();
+  assert.ok(await guessMode.isChecked());
+  await copyMode.click();
+  await guest.getByText("玩法 · 限时临摹").waitFor();
   await guest.getByRole("button", { name: "离开房间" }).click();
   await host.getByText("1 / 16 人").waitFor();
   await guest.getByLabel("画家艺名").fill("小满");

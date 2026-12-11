@@ -174,10 +174,25 @@ function Lobby({
         <img src="/ui/lobby.webp" alt="" />
       </section>
       {hint && <small role="status">{hint}</small>}
-      <label>玩法　{host ? <select aria-label="游戏玩法" value={room.mode || "copy"} disabled={!online} onChange={e => command("mode", undefined, e.target.value)}>
-        <option value="copy">限时临摹</option><option value="guess" disabled={playerCount > guessMax}>你画我猜{playerCount > guessMax ? "（最多 8 人）" : ""}</option>
-      </select> : (room.mode === "guess" ? "你画我猜" : "限时临摹")}</label>
-      {room.mode === "guess" && <small>2–8 人，每人画两次。猜中依次得 5、3、1 分。每有一人猜中，画家得 1 分。</small>}
+      {host ? <fieldset className="mode-picker">
+        <legend>游戏玩法</legend>
+        <div className="mode-options">
+          {[
+            { value: "copy", title: "限时临摹", range: "1–16 人", icon: "brush" },
+            { value: "guess", title: "你画我猜", range: `2–${guessMax} 人`, icon: "pencil" },
+          ].map(mode => (
+            <label key={mode.value} className="mode-option">
+              <input type="radio" name="mode" aria-label={mode.title}
+                checked={(room.mode || "copy") === mode.value}
+                disabled={!online || (mode.value === "guess" && playerCount > guessMax)}
+                onChange={() => command("mode", undefined, mode.value)} />
+              <img src={`/ui/${mode.icon}.png`} alt="" />
+              <span><b>{mode.title}</b><small>{mode.range}</small></span>
+            </label>
+          ))}
+        </div>
+      </fieldset> : <p>玩法 · {room.mode === "guess" ? "你画我猜" : "限时临摹"}</p>}
+      {room.mode === "guess" && <small>每人画两次。猜中依次得 5、3、1 分。每有一人猜中，画家得 1 分。</small>}
       <h2>画友签到</h2>
       <ol className="roster">
         {room.players.map((p, i) => (
