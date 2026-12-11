@@ -62,6 +62,11 @@ test("four-player guess match with early and late guesses, two rotations and fin
   assert.deepEqual(await fields.evaluateAll(inputs => inputs.map(input => input.value)), letters);
   await guest.getByText("提交猜测").click();
   await guest.getByText(/获得 5 分/).waitFor();
+  for (const page of players) {
+    const list = page.getByRole("list", { name: "玩家积分" });
+    await list.locator("li").filter({ hasText: "乙" }).getByText("✓ 猜中").waitFor();
+    assert.equal(await list.getByText("✓ 猜中").count(), 1);
+  }
   await artist.getByText("完成作画并锁定").click();
   await guest.getByText("最后抢答").waitFor();
   await artist.getByText("画布已锁定，等待猜题结束。").waitFor();
@@ -77,6 +82,7 @@ test("four-player guess match with early and late guesses, two rotations and fin
     const list = page.getByRole("list", { name: "玩家积分" });
     await list.locator("li").last().getByText("1 分").waitFor();
     assert.deepEqual(await list.locator("strong").allTextContents(), ["3 分", "5 分", "3 分", "1 分"]);
+    assert.equal(await list.getByText("✓ 猜中").count(), 3);
     assert.equal(new Set(await list.locator(".player-avatar").allTextContents()).size, 4);
   }
   const scores = [3, 5, 3, 1];
@@ -85,6 +91,7 @@ test("four-player guess match with early and late guesses, two rotations and fin
     const next = (turn + 1) % players.length;
     const card = drawer.getByRole("group", { name: "本回合词卡" }).getByRole("button").first();
     await card.waitFor({ timeout: 40000 });
+    assert.equal(await drawer.getByText("✓ 猜中").count(), 0);
     const answer = await card.innerText();
     await card.click();
     await drawer.getByLabel("我的画布").click();

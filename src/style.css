@@ -698,3 +698,11 @@ header, .room-code div, .roster li, .rank-row {
 .score-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .guess-scores strong { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .drawer-label { color: var(--blue); font-size: 11px; white-space: nowrap; }
+.guessed-label {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #dcebdc;
+  color: #225335;
+  font-size: 11px;
+  white-space: nowrap;
+}

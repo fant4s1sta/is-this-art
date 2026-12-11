@@ -134,6 +134,7 @@ function GuessScores({ room }: { room: Room }) {
       <span className="score-name" title={p.name}>{p.name}</span>
       <strong>{p.score} 分</strong>
       {p.id === room.drawer && <span className="drawer-label">画家</span>}
+      {room.winners?.includes(p.id) && <span className="guessed-label">✓ 猜中</span>}
     </li>)}
   </ul>;
 }
