@@ -614,7 +614,7 @@ function GuessFields({ length, enabled, submit }: {
     });
     if (letters.length) {
       const field = inputs.current[Math.min(start + letters.length, length - 1)];
-      field?.focus();
+      field?.focus({ preventScroll: true });
       field?.select();
     }
   }
@@ -624,13 +624,13 @@ function GuessFields({ length, enabled, submit }: {
     if (!enabled || !complete || composing.current) return;
     submit(cells.join(""));
     setCells(Array(length).fill(""));
-    inputs.current[0]?.focus();
+    inputs.current[0]?.focus({ preventScroll: true });
   }}>
     <fieldset className="guess-fields">
       <legend>猜猜画的是什么 · {length} 个字</legend>
       <div className="guess-letters">{cells.map((cell, i) => <input key={i}
         aria-label={`第 ${i + 1} 个字`} ref={el => { inputs.current[i] = el; }}
-        value={cell} autoComplete="off" onFocus={e => e.target.select()}
+        value={cell} autoComplete="off" enterKeyHint="send" onFocus={e => e.target.select()}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={e => { composing.current = false; fill(i, e.currentTarget.value); }}
         onChange={e => {
@@ -647,7 +647,7 @@ function GuessFields({ length, enabled, submit }: {
           if (e.key === "Backspace" && !cell && i > 0) {
             e.preventDefault();
             fill(i - 1, "");
-            inputs.current[i - 1]?.focus();
+            inputs.current[i - 1]?.focus({ preventScroll: true });
           }
         }}
       />)}</div>
@@ -681,10 +681,14 @@ function GuessGame({ room, id, online, live, secret, hand }: {
   if (room.phase === "draw" && drawing) return <Board room={room} online={online} secret={secret} />;
   const canEnter = !prompt && !drawing && place < 0;
   return <>
-    <Top title={prompt ? "画家选词" : room.phase === "draw" ? "看画猜题" : "最后抢答"} detail={`第 ${Math.ceil(room.round / room.players.length)} / 2 轮`} />
-    <GuessScores room={room} />
-    <p>{drawer?.name} 作画　{prompt ? (drawing ? "选一张词卡，开始作画" : "等待画家选词") : `剩余 ${seconds} 秒`}</p>
-    {!prompt && <div className="guess-canvas"><Thumb marks={live} time={60000} height={W} /></div>}
+    <div className="guess-round">
+      <div className="guess-details">
+        <Top title={prompt ? "画家选词" : room.phase === "draw" ? "看画猜题" : "最后抢答"} detail={`第 ${Math.ceil(room.round / room.players.length)} / 2 轮`} />
+        <GuessScores room={room} />
+        <p>{drawer?.name} 作画　{prompt ? (drawing ? "选一张词卡，开始作画" : "等待画家选词") : `剩余 ${seconds} 秒`}</p>
+      </div>
+      {!prompt && <div className="guess-canvas"><Thumb marks={live} time={60000} height={W} /></div>}
+    </div>
     {prompt && drawing && hand && <>
       <div className="word-cards" role="group" aria-label="本回合词卡">
         {hand.words.map(word => <button key={word} disabled={!online} onClick={() => command("answer", room.round, word)}>{word}</button>)}
