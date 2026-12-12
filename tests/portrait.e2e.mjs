@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { launchGame } from "./helpers.mjs";
+import { keyboard, launchGame } from "./helpers.mjs";
 
 test("portrait screens fit every game phase with a full room", async t => {
   const url = await launchGame(t);
@@ -123,34 +123,25 @@ test("mobile guess controls stay tappable above the keyboard in a full room", as
         ws.send(JSON.stringify({ type: "welcome", id: "1", token: "test", code: room.code, round: 1, seq: 0 }));
       } else if (message.type === "guess" && message.text === answer) {
         room.winners = ["1"];
+      } else if (message.type === "guess") {
+        ws.send(JSON.stringify({ type: "error", message: "还没猜中，再试一次" }));
+        return;
       } else return;
       ws.send(JSON.stringify({ type: "state", now: Date.now(), room }));
     });
   });
   await page.goto(url + "?room=" + room.code);
+  assert.equal(await page.locator("input:focus").count(), 0, "An invite must not pop up the keyboard");
   await page.getByLabel("画家艺名").fill("玩家1");
+  await keyboard(page, 360, 80);
   await page.getByRole("button", { name: "确认加入" }).tap();
   const fields = page.getByRole("group", { name: /猜猜画的是什么/ }).getByRole("textbox");
   await fields.first().waitFor();
   await page.evaluate(() => document.fonts.ready);
+  await checkGuessLayout();
+  await keyboard(page);
   const viewportMeta = await page.locator('meta[name="viewport"]').getAttribute("content");
   assert.doesNotMatch(viewportMeta, /interactive-widget\s*=\s*overlays-content/i);
-
-  // Mobile browsers may resize and pan only the visual viewport when the IME opens.
-  async function keyboard(height, offsetTop = 0) {
-    await page.evaluate(async ([height, offsetTop]) => {
-      if (height) {
-        Object.defineProperty(visualViewport, "height", { configurable: true, value: height });
-        Object.defineProperty(visualViewport, "offsetTop", { configurable: true, value: offsetTop });
-      } else {
-        delete visualViewport.height;
-        delete visualViewport.offsetTop;
-      }
-      visualViewport.dispatchEvent(new Event("resize"));
-      visualViewport.dispatchEvent(new Event("scroll"));
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    }, [height, offsetTop]);
-  }
 
   async function checkGuessLayout() {
     const issues = await page.locator(".guess-canvas canvas, .guess-form input, .guess-form button").evaluateAll(controls => {
@@ -159,7 +150,7 @@ test("mobile guess controls stay tappable above the keyboard in a full room", as
         const box = control.getBoundingClientRect();
         return box.top < offsetTop - 1 || box.bottom > offsetTop + height + 1
           || box.left < -1 || box.right > width + 1 || box.width < 44 || box.height < 44
-          || document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) !== control;
+          || !control.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
       }).map(control => control.getAttribute("aria-label") || control.textContent || control.tagName);
     });
     assert.deepEqual(issues, [], "The drawing and tappable guess controls must fit above the keyboard");
@@ -168,20 +159,40 @@ test("mobile guess controls stay tappable above the keyboard in a full room", as
   const canvas = page.locator(".guess-canvas canvas");
   const restingCanvas = await canvas.boundingBox();
   await fields.first().tap();
-  await keyboard(360, 52);
+  for (const height of [490, 400, 300, 260, 360]) {
+    await keyboard(page, height, 52);
+    await checkGuessLayout();
+    const box = await canvas.boundingBox();
+    assert.ok(box.width >= height - 180, `Canvas too small at ${height}px: ${box.width}px`);
+  }
+  const compactCanvas = await canvas.boundingBox();
+  await fields.first().fill("这次没有猜中");
+  await page.getByRole("button", { name: "提交猜测" }).tap();
+  await page.getByText("还没猜中，再试一次").waitFor();
+  assert.ok(await fields.first().evaluate(field => document.activeElement === field));
+  assert.deepEqual(await canvas.boundingBox(), compactCanvas);
   await fields.first().fill("特");
   await checkGuessLayout();
-  await keyboard();
+  await keyboard(page);
   assert.ok(await fields.nth(1).evaluate(field => document.activeElement === field));
   assert.equal(await fields.first().inputValue(), "特");
   assert.deepEqual(await canvas.boundingBox(), restingCanvas);
 
+  for (const [width, height] of [[320, 260], [360, 300], [390, 420], [430, 510]]) {
+    await page.setViewportSize({ width, height: 812 });
+    await keyboard(page, height, 90);
+    await checkGuessLayout();
+  }
+
   await page.setViewportSize({ width: 740, height: 375 });
-  await keyboard(200, 35);
+  await keyboard(page, 200, 35);
   await fields.nth(1).fill(answer.slice(1));
   await checkGuessLayout();
-  await keyboard(50, 164);
+  await keyboard(page, 50, 164);
   await checkGuessLayout();
   await page.getByRole("button", { name: "提交猜测" }).tap();
   await page.getByText(/获得 5 分/).waitFor();
+  assert.equal((await page.locator("#root").boundingBox()).y, 164);
+  await keyboard(page);
+  assert.equal((await page.locator("#root").boundingBox()).y, 0);
 });

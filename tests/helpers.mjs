@@ -119,3 +119,16 @@ export async function drawnScore(page) {
     return count ? Math.round(1000 * credit / (255 * count)) / 10 : 0;
   });
 }
+
+// The keyboard can resize and pan the visual viewport without changing CSS vh.
+export async function keyboard(page, height, offsetTop = 0) {
+  await page.evaluate(async ([height, offsetTop]) => {
+    for (const [key, value] of Object.entries({ height, offsetTop })) {
+      if (height) Object.defineProperty(visualViewport, key, { configurable: true, value });
+      else delete visualViewport[key];
+    }
+    visualViewport.dispatchEvent(new Event("resize"));
+    visualViewport.dispatchEvent(new Event("scroll"));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, [height, offsetTop]);
+}

@@ -50,7 +50,12 @@ function Entry({ code, busy }: { code?: string; busy: boolean }) {
   const [name, setName] = useState(""),
     [room, setRoom] = useState(code || "");
   const [selectedMode, setSelectedMode] = useState("copy");
-  const [joining, setJoining] = useState(Boolean(code));
+  const [entryMode, setEntryMode] = useState<"create" | "manual" | "invite">(code ? "invite" : "create");
+  const joining = entryMode !== "create";
+  const roomInput = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (entryMode === "manual") roomInput.current?.focus({ preventScroll: true });
+  }, [entryMode]);
   return (
     <section className="museum">
       <h1>
@@ -67,6 +72,13 @@ function Entry({ code, busy }: { code?: string; busy: boolean }) {
           <input
             required
             maxLength={12}
+            enterKeyHint={joining && room.length < 6 ? "next" : "go"}
+            onKeyDown={e => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && joining && room.length < 6) {
+                e.preventDefault();
+                roomInput.current?.focus({ preventScroll: true });
+              }
+            }}
             value={name}
             placeholder="比如：毕加不索"
             onChange={(e) => setName(e.target.value)}
@@ -93,7 +105,7 @@ function Entry({ code, busy }: { code?: string; busy: boolean }) {
             <button
               type="button"
               className="collapse"
-              onClick={() => setJoining(false)}
+              onClick={() => setEntryMode("create")}
             >
               收起
             </button>
@@ -101,7 +113,12 @@ function Entry({ code, busy }: { code?: string; busy: boolean }) {
               房间号
               <input
                 required
-                autoFocus
+                ref={roomInput}
+                autoComplete="off"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="go"
                 maxLength={6}
                 pattern="[A-Z0-9]{6}"
                 value={room}
@@ -121,7 +138,8 @@ function Entry({ code, busy }: { code?: string; busy: boolean }) {
           <button
             className="secondary"
             type="button"
-            onClick={() => setJoining(true)}
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => setEntryMode("manual")}
           >
             加入房间
           </button>
@@ -597,9 +615,15 @@ function Results({
     </>
   );
 }
-function GuessFields({ length, enabled, submit }: {
-  length: number; enabled: boolean; submit: (answer: string) => void;
+function canGuess(room: Room, id: string) {
+  return room.mode === "guess" && (room.phase === "draw" || room.phase === "guess")
+    && room.drawer !== id && !room.winners?.includes(id);
+}
+
+function GuessFields({ length, enabled, error, submit }: {
+  length: number; enabled: boolean; error: string; submit: (answer: string) => void;
 }) {
+  const hint = `猜猜画的是什么 · ${length} 个字`;
   const [cells, setCells] = useState<string[]>(() => Array(length).fill(""));
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const composing = useRef(false);
@@ -624,13 +648,17 @@ function GuessFields({ length, enabled, submit }: {
     if (!enabled || !complete || composing.current) return;
     submit(cells.join(""));
     setCells(Array(length).fill(""));
-    inputs.current[0]?.focus({ preventScroll: true });
+    // Keep an open keyboard up for a retry without reopening a dismissed one.
+    if (event.currentTarget.querySelector("input:focus")) {
+      inputs.current[0]?.focus({ preventScroll: true });
+    }
   }}>
-    <fieldset className="guess-fields">
-      <legend>猜猜画的是什么 · {length} 个字</legend>
+    <fieldset className="guess-fields" aria-label={hint}>
+      <legend>{error ? <span role="status">{error}</span> : hint}</legend>
       <div className="guess-letters">{cells.map((cell, i) => <input key={i}
         aria-label={`第 ${i + 1} 个字`} ref={el => { inputs.current[i] = el; }}
-        value={cell} autoComplete="off" enterKeyHint="send" onFocus={e => e.target.select()}
+        value={cell} autoComplete="off" autoCorrect="off" spellCheck={false}
+        enterKeyHint="send" onFocus={e => e.target.select()}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={e => { composing.current = false; fill(i, e.currentTarget.value); }}
         onChange={e => {
@@ -652,11 +680,13 @@ function GuessFields({ length, enabled, submit }: {
         }}
       />)}</div>
     </fieldset>
-    <button className="action" disabled={!enabled || !complete}>提交猜测</button>
+    <button className="action" disabled={!enabled || !complete}
+      aria-label="提交猜测" onMouseDown={e => e.preventDefault()}>提交<span>猜测</span></button>
   </form>;
 }
 
-function GuessGame({ room, id, online, live, secret, hand }: {
+function GuessGame({ room, id, online, live, secret, hand, error }: {
+  error: string;
   room: Room; id: string; online: boolean; live: Mark[]; secret: string; hand?: CardHand;
 }) {
   const [clock, setClock] = useState(now);
@@ -679,13 +709,12 @@ function GuessGame({ room, id, online, live, secret, hand }: {
     </>;
   }
   if (room.phase === "draw" && drawing) return <Board room={room} online={online} secret={secret} />;
-  const canEnter = !prompt && !drawing && place < 0;
   return <>
     <div className="guess-round">
       <div className="guess-details">
         <Top title={prompt ? "画家选词" : room.phase === "draw" ? "看画猜题" : "最后抢答"} detail={`第 ${Math.ceil(room.round / room.players.length)} / 2 轮`} />
         <GuessScores room={room} />
-        <p>{drawer?.name} 作画　{prompt ? (drawing ? "选一张词卡，开始作画" : "等待画家选词") : `剩余 ${seconds} 秒`}</p>
+        <p><span>{drawer?.name} 作画</span>　{prompt ? (drawing ? "选一张词卡，开始作画" : "等待画家选词") : `剩余 ${seconds} 秒`}</p>
       </div>
       {!prompt && <div className="guess-canvas"><Thumb marks={live} time={60000} height={W} /></div>}
     </div>
@@ -698,7 +727,7 @@ function GuessGame({ room, id, online, live, secret, hand }: {
         刷新词卡（剩余 {hand.refreshesLeft} 次）
       </button>
     </>}
-    {canEnter && room.answerLength && <GuessFields length={room.answerLength} enabled={online && seconds > 0}
+    {canGuess(room, id) && room.answerLength && <GuessFields error={error} length={room.answerLength} enabled={online && seconds > 0}
       submit={answer => command("guess", room.round, answer)} />}
     {place >= 0 && <p role="status">你第 {place+1} 个猜中，获得 {place === 0 ? 5 : place === 1 ? 3 : 1} 分。</p>}
     {drawing && !prompt && <p>画布已锁定，等待猜题结束。</p>}
@@ -710,24 +739,35 @@ function App() {
     const main = screen.current!;
     const viewport = main.parentElement!;
     const visual = window.visualViewport;
-    function fit() {
-      // A mobile keyboard can resize only the visual viewport. Preserve pinch zoom.
-      if (visual && visual.scale === 1) {
-        viewport.style.setProperty("--visible-height", visual.height + "px");
-        viewport.style.setProperty("--visible-top", visual.offsetTop + "px");
-      }
-      main.style.setProperty("--screen-scale", String(Math.min(1, viewport.clientHeight / main.offsetHeight)));
+    // Track keyboard resize and browser panning together, including while the
+    // focused form unmounts. Pinch zoom must remain native.
+    let frame = 0;
+    function syncViewport() {
+      frame = 0;
+      if (!visual || visual.scale !== 1 || visual.height <= 0) return;
+      viewport.style.setProperty("--visible-height", visual.height + "px");
+      viewport.style.setProperty("--visible-top", Math.max(0, visual.offsetTop) + "px");
     }
-    fit();
-    const observer = new ResizeObserver(fit);
+    function scheduleSync() {
+      if (!frame) frame = requestAnimationFrame(syncViewport);
+    }
+    syncViewport();
+    const observer = new ResizeObserver(() => {
+      main.style.setProperty("--screen-scale", String(Math.min(1, viewport.clientHeight / main.offsetHeight)));
+    });
     observer.observe(main);
     observer.observe(viewport);
-    visual?.addEventListener("resize", fit);
-    visual?.addEventListener("scroll", fit);
+    visual?.addEventListener("resize", scheduleSync);
+    visual?.addEventListener("scroll", scheduleSync);
+    window.addEventListener("resize", scheduleSync);
+    window.addEventListener("pageshow", scheduleSync);
     return () => {
       observer.disconnect();
-      visual?.removeEventListener("resize", fit);
-      visual?.removeEventListener("scroll", fit);
+      cancelAnimationFrame(frame);
+      visual?.removeEventListener("resize", scheduleSync);
+      visual?.removeEventListener("scroll", scheduleSync);
+      window.removeEventListener("resize", scheduleSync);
+      window.removeEventListener("pageshow", scheduleSync);
     };
   }, []);
   const g = useGame(),
@@ -735,7 +775,7 @@ function App() {
     id = g.ticket?.id ?? "";
   return (
     <main ref={screen} className={!r ? "home" : r.phase}>
-      {g.error && (
+      {g.error && !(r && canGuess(r, id)) && (
         <p className="notice" role="status">
           {g.error}
         </p>
@@ -745,7 +785,7 @@ function App() {
       ) : r.phase === "lobby" ? (
         <Lobby room={r} id={id} online={g.online} />
       ) : r.mode === "guess" ? (
-        <GuessGame key={r.round} room={r} id={id} online={g.online} live={g.live} secret={g.secret} hand={g.hand} />
+        <GuessGame key={r.round} error={g.error} room={r} id={id} online={g.online} live={g.live} secret={g.secret} hand={g.hand} />
       ) : r.phase === "results" ? (
         <Results room={r} id={id} films={g.films} />
       ) : (
