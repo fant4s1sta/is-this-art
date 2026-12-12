@@ -13,8 +13,18 @@ test("portrait screens fit every game phase with a full room", async t => {
   const players = Array.from({ length: 16 }, (_, i) => ({
     id: String(i), name: "十二个字的玩家昵称用来测试", online: i === 0, score: 1000 - i,
   }));
-  for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932]]) {
+  const sizes = [
+    [280, 653], [320, 480], [320, 568], [360, 640], [375, 667],
+    [390, 844, 47, 34], [412, 915, 24, 16], [430, 932, 59, 34], [480, 960],
+  ];
+  for (const [width, height, top = 0, bottom = 0] of sizes) {
     const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true });
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    if (top) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top, bottom } });
+    }
     let link;
     const room = { code: "ABC123", players, art: "pears", phase: "lobby", round: 1 };
     function state(phase, age = 0) {
@@ -34,13 +44,24 @@ test("portrait screens fit every game phase with a full room", async t => {
         await document.fonts.ready;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
-      const issues = await page.evaluate(() => {
+      const issues = await page.evaluate(([top, bottom]) => {
         const issues = [];
         const bounds = window.visualViewport;
+        const main = document.querySelector("main");
+        const box = main.getBoundingClientRect();
+        const scale = Math.min(bounds.width / main.offsetWidth, (bounds.height - top - bottom) / main.offsetHeight);
+        if (Math.abs(box.width - main.offsetWidth * scale) > 1 ||
+            Math.abs(box.height - main.offsetHeight * scale) > 1) issues.push("uneven scale");
+        if (Math.abs(box.left + box.right - bounds.width) > 1 ||
+            Math.abs(box.top + box.bottom - bounds.height - top + bottom) > 1) issues.push("off center");
+        if (main.scrollHeight > main.clientHeight + 1 || main.scrollWidth > main.clientWidth + 1)
+          issues.push("page overflow");
         for (const el of document.querySelectorAll("main *")) {
           const rect = el.getBoundingClientRect();
+          if (el.matches("canvas") && (!rect.width || Math.abs(rect.width - rect.height * el.width / el.height) > 1))
+            issues.push("distorted canvas");
           if (!rect.width || !rect.height) continue;
-          if (rect.left < -1 || rect.top < -1 || rect.right > bounds.width + 1 || rect.bottom > bounds.height + 1) {
+          if (rect.left < -1 || rect.top < top - 1 || rect.right > bounds.width + 1 || rect.bottom > bounds.height - bottom + 1) {
             issues.push(el.tagName + "." + el.className);
           }
         }
@@ -50,14 +71,14 @@ test("portrait screens fit every game phase with a full room", async t => {
           const range = document.createRange();
           range.selectNodeContents(text.currentNode);
           for (const rect of range.getClientRects()) {
-            if (rect.left < -1 || rect.right > bounds.width + 1 || rect.top < -1 || rect.bottom > bounds.height + 1)
+            if (rect.left < -1 || rect.right > bounds.width + 1 || rect.top < top - 1 || rect.bottom > bounds.height - bottom + 1)
               issues.push(text.currentNode.textContent);
           }
         }
         window.scrollTo(50, 50);
         if (scrollX || scrollY) issues.push("page scrolled");
         return issues;
-      });
+      }, [top, bottom]);
       assert.deepEqual(issues, [], width + "x" + height + " " + selector);
     }
     const artRequests = [];
@@ -72,6 +93,7 @@ test("portrait screens fit every game phase with a full room", async t => {
     await check(".code");
     await page.setViewportSize({ width, height: height - 240 });
     await check(".code");
+    assert.ok((await page.locator(".code input").boundingBox()).height >= 44);
     await page.setViewportSize({ width, height });
     await page.getByRole("button", {name: "收起"}).tap();
     await page.getByLabel("画家艺名").fill("房主");
@@ -94,6 +116,30 @@ test("portrait screens fit every game phase with a full room", async t => {
     await page.locator(".board").waitFor();
     state("results", 180000);
     await check(".rank-row:nth-child(16)");
+
+    Object.assign(room, {
+      mode: "guess", players: players.slice(0, 8), round: 2, drawer: "0",
+      answerLength: 6, deadline: Date.now() + 60000,
+    });
+    state("lobby");
+    await check(".roster li:nth-child(8)");
+    state("prompt");
+    link.send(JSON.stringify({ type: "cards", round: 2, words: ["特种兵式旅游", "水杯", "咖啡", "猫"], refreshesLeft: 3 }));
+    await check(".word-cards");
+    state("draw");
+    await check(".square-board");
+    room.drawer = "1";
+    room.round++;
+    room.winners = ["2", "3", "4", "5", "6", "7"];
+    state("draw");
+    await check(".guess-form");
+    assert.equal(await page.locator(".guess-scores li:visible").count(), 8);
+    state("guess");
+    await check("main.guess");
+    room.winners.push("0");
+    state("over");
+    await check("main.over");
+    assert.deepEqual(errors, []);
     await page.close();
   }
 });
@@ -178,7 +224,7 @@ test("mobile guess controls stay tappable above the keyboard in a full room", as
   assert.equal(await fields.first().inputValue(), "特");
   assert.deepEqual(await canvas.boundingBox(), restingCanvas);
 
-  for (const [width, height] of [[320, 260], [360, 300], [390, 420], [430, 510]]) {
+  for (const [width, height] of [[280, 260], [320, 260], [360, 300], [390, 420], [430, 510]]) {
     await page.setViewportSize({ width, height: 812 });
     await keyboard(page, height, 90);
     await checkGuessLayout();

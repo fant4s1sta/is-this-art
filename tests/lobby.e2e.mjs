@@ -29,7 +29,7 @@ test("inline entry, mobile artwork, guest departure and host dissolution", async
     .evaluateAll((buttons) =>
       buttons.map((b) => b.getBoundingClientRect().height),
     );
-  assert.equal(heights[0], heights[1]);
+  assert.ok(Math.abs(heights[0] - heights[1]) < 0.01, "Scaled buttons must have equal heights");
   // Compare screen positions relative to the visible origin, including on
   // browsers that pan the visual viewport to reveal the focused field.
   const entryLayout = () => host.locator(".museum, .museum h1, .museum input, .museum button")

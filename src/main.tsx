@@ -741,10 +741,18 @@ function App() {
     const visual = window.visualViewport;
     // Track keyboard resize and browser panning together, including while the
     // focused form unmounts. Pinch zoom must remain native.
-    let frame = 0;
+    let frame = 0, fullWidth = 0, fullHeight = 0;
     function syncViewport() {
       frame = 0;
       if (!visual || visual.scale !== 1 || visual.height <= 0) return;
+      // Some WebViews resize both viewports. Keep the pre-focus height until
+      // the keyboard closes, but discard it when the device rotates.
+      const { clientWidth, clientHeight } = document.documentElement;
+      if (fullWidth !== clientWidth || !main.querySelector("input:focus")) {
+        fullWidth = clientWidth;
+        fullHeight = clientHeight;
+      }
+      viewport.toggleAttribute("data-reduced", visual.height < fullHeight - 1);
       viewport.style.setProperty("--visible-height", visual.height + "px");
       viewport.style.setProperty("--visible-top", Math.max(0, visual.offsetTop) + "px");
     }
@@ -752,11 +760,25 @@ function App() {
       if (!frame) frame = requestAnimationFrame(syncViewport);
     }
     syncViewport();
-    const observer = new ResizeObserver(() => {
-      main.style.setProperty("--screen-scale", String(Math.min(1, viewport.clientHeight / main.offsetHeight)));
-    });
-    observer.observe(main);
+    // Measure the safe area and the untransformed page independently. Extra
+    // height becomes layout space on tall phones. Short screens fit by height.
+    const designWidth = 390;
+    main.style.setProperty("--design-width", designWidth + "px");
+    function fit() {
+      const style = getComputedStyle(viewport);
+      const width = parseFloat(style.width) - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const height = parseFloat(style.height) - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      if (width <= 0 || height <= 0) return;
+      main.style.setProperty("--design-height", height * designWidth / width + "px");
+      // Computed sizes retain subpixels and exclude the previous transform.
+      const page = getComputedStyle(main);
+      const scale = Math.min(width / parseFloat(page.width), height / parseFloat(page.height));
+      main.style.setProperty("--screen-scale", String(scale));
+    }
+    fit();
+    const observer = new ResizeObserver(fit);
     observer.observe(viewport);
+    observer.observe(main, { box: "border-box" });
     visual?.addEventListener("resize", scheduleSync);
     visual?.addEventListener("scroll", scheduleSync);
     window.addEventListener("resize", scheduleSync);

@@ -8,7 +8,9 @@
   --blue: #293f98;
   --cream: #fff8e8;
   --peach: #f8beb1;
-  --gutter: clamp(14px, 5vw, 22px);
+  --gutter: 20px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   font-family: Huninn, "YouYuan", "PingFang SC", system-ui, sans-serif;
   color: var(--ink);
   background: var(--ink);
@@ -43,9 +45,11 @@ select:focus-visible {
   outline-offset: 2px;
 }
 main {
-  max-width: 460px;
-  margin: auto;
-  padding: 0 var(--gutter) max(18px, env(safe-area-inset-bottom));
+  width: var(--design-width);
+  min-height: max(640px, var(--design-height, 0px));
+  height: max-content;
+  transform: scale(var(--screen-scale, 1));
+  padding: 0 var(--gutter) 16px;
   background: var(--cream);
   display: flex;
   flex-direction: column;
@@ -63,7 +67,7 @@ header {
   gap: 8px;
 }
 header h1 {
-  font-size: clamp(22px, 6.6vw, 30px);
+  font-size: 26px;
   overflow-wrap: anywhere;
 }
 header b {
@@ -82,9 +86,9 @@ h2 {
   position: relative;
   width: min(100%, 380px);
   margin: auto;
-  padding: clamp(24px, 5svh, 44px) clamp(16px, 5vw, 26px);
+  padding: 40px 20px;
   display: grid;
-  gap: clamp(16px, 3svh, 26px);
+  gap: 24px;
   border: 9px ridge #bc8e50;
   outline: 2px solid #59442f;
   border-radius: 3px;
@@ -194,7 +198,7 @@ h2 {
   gap: 12px;
 }
 .room-code strong {
-  font-size: clamp(23px, 8vw, 34px);
+  font-size: 31px;
   letter-spacing: 1px;
 }
 .room-code img {
@@ -248,7 +252,7 @@ h2 {
   background: #fffcf4;
   cursor: pointer;
 }
-.mode-option img { width: clamp(22px, 7vw, 32px); }
+.mode-option img { width: 27px; }
 .mode-option span { display: grid; gap: 2px; }
 .mode-option b { font-size: 16px; }
 .mode-option small { font-size: 12px; }
@@ -319,7 +323,7 @@ h2 {
 .board,
 .film canvas {
   display: block;
-  width: min(100%, max(42svh, 210px));
+  width: 100%;
   margin-inline: auto;
   aspect-ratio: 5/3;
   height: auto;
@@ -368,7 +372,7 @@ h2 {
 }
 .brushes button img {
   display: block;
-  width: clamp(25px, 8vw, 37px);
+  width: 31px;
   margin: auto;
 }
 .brushes button[aria-pressed="true"],
@@ -385,7 +389,7 @@ h2 {
   font-size: 12px;
 }
 .swatch {
-  width: clamp(18px, 6vw, 28px);
+  width: 24px;
   aspect-ratio: 1;
   border: 2px solid var(--ink);
   border-radius: 50%;
@@ -578,45 +582,48 @@ html, body {
   container-type: size;
   overflow: clip;
   background: var(--cream);
-  max-width: 460px;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
   margin-inline: auto;
-}
-main {
-  min-height: 100%;
-  transform: scale(var(--screen-scale, 1));
-  transform-origin: top center;
-  padding-top: env(safe-area-inset-top);
-  padding-inline: max(var(--gutter), env(safe-area-inset-left), env(safe-area-inset-right));
-}
-/* Container queries measure the usable area inside the cutout and home
-   indicator. A docked keyboard already covers the bottom inset. */
-#root:has(> .home, .guess-form) {
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - (100dvh - var(--visible-height, 100dvh))));
+  /* Insets are physical screen space and must never scale with the game. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  padding-bottom: clamp(0px, calc(env(safe-area-inset-bottom) - (100dvh - var(--visible-height, 100dvh))), env(safe-area-inset-bottom));
 }
 #root:has(> .home) {
   background: #405965 url(/ui/gallery-wall.webp) center / cover no-repeat;
 }
-/* Keep native input sizes. Allow local scrolling only as a last resort. */
-main.home, main:has(.guess-form) {
+@media (orientation: landscape) {
+  #root { max-width: 460px; }
+}
+main.home {
+  background: transparent;
+  padding: 16px 20px;
+}
+main:has(.guess-form) { padding-bottom: 12px; }
+
+/* Keep the keyboard controls at native touch sizes. */
+#root[data-reduced]:has(.home) { container-name: entry; }
+#root[data-reduced]:has(.guess-form) { container-name: guessing; }
+#root[data-reduced] > main:is(.home, :has(.guess-form)) {
+  width: 100%;
   height: 100%;
   min-height: 0;
-  padding-block: 0 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
   transform: none;
 }
-main.home {
-  background: transparent;
-  padding: 16px clamp(14px, 5vw, 24px);
-}
-@container (max-width: 360px) {
+@container entry (max-width: 360px) {
+  main.home { padding-inline: 14px; }
   .mode-option { padding-inline: 4px 16px; gap: 4px; }
   .mode-option img { width: 20px; }
   .mode-option b { font-size: 14px; }
 }
-@container (max-height: 560px) {
+@container entry (max-width: 319px) {
+  .mode-option img { display: none; }
+}
+@container entry (max-height: 560px) {
   main.home { padding-block: 8px 10px; gap: 6px; }
   .museum { padding-block: 12px; gap: 8px; }
   .museum h1 { width: min(70%, 180px); }
@@ -624,7 +631,7 @@ main.home {
   .museum form { gap: 8px; }
   .museum .action, .museum .secondary { min-height: 46px; padding-block: 8px; }
 }
-@container (max-height: 410px) {
+@container entry (max-height: 410px) {
   .museum { padding: 8px 12px; }
   .museum form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .museum form > :is(.field, .mode-picker, .code, .action:last-child) { grid-column: 1 / -1; }
@@ -634,7 +641,7 @@ main.home {
   .mode-option { min-height: 48px; padding-block: 4px; }
   .notice { padding: 4px; font-size: 14px; }
 }
-@container (max-height: 340px) {
+@container entry (max-height: 340px) {
   .museum h1 { display: none; }
   .museum { padding-block: 6px; }
   .museum form { gap: 6px; }
@@ -643,11 +650,6 @@ header, .room-code div, .roster li, .rank-row {
   min-width: 0;
 }
 .room-code img { min-height: 0; }
-.sample-art {
-  align-self: center;
-  width: min(100%, max(42svh, 210px));
-}
-.sample-art .reference { width: 100%; }
 .roster:has(li:nth-child(5)), #ranklist:has(.rank-row:nth-child(5)) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -677,7 +679,7 @@ header, .room-code div, .roster li, .rank-row {
   align-items: center;
   background: #f2e9da;
 }
-.results .winner canvas { width: min(40%, 18dvh); }
+.results .winner canvas { width: 40%; }
 .results .winner figcaption { position: static; }
 .lobby footer, .result-actions {
   display: grid;
@@ -687,43 +689,29 @@ header, .room-code div, .roster li, .rank-row {
   margin-top: auto;
 }
 .result-actions button, .lobby footer button { padding: 8px; text-align: center; }
-@media (max-height: 740px) {
-  main, .draw, .scoring, .results { gap: 6px; }
-  header { min-height: 44px; padding-block: 5px; }
-  header h1 { font-size: 22px; }
-  .room-code div { padding: 8px 12px; gap: 3px; }
-  .room-code img { position: absolute; right: 0; width: 47%; }
-  .room-code { position: relative; }
-  .reference, .board, .film canvas { width: min(100%, 40dvh); }
-  .sample-art { width: min(100%, 40dvh); }
-  .toolbox { gap: 6px; margin-top: 0; }
-  .brushes button img { width: 24px; }
-  .tools { padding-block: 5px; }
-  .jury { min-height: 86px; margin-top: 0; }
-  .judge { height: 64px; }
-  .placard { min-height: 58px; transform: none; }
-  #personal { padding-block: 2px; }
-}
 .square-board { aspect-ratio: 1; }
 .guess-round, .guess-details { display: contents; }
 .guess-canvas canvas { display: block; width: 100%; image-rendering: pixelated; }
 .guess-form { display: grid; gap: 12px; }
-main:has(.guess-form) .guess-round {
+:where([data-reduced]) main:has(.guess-form) .guess-round {
   display: flex;
   flex-direction: column;
   gap: inherit;
   flex: 1;
   min-height: 0;
 }
-main:has(.guess-form) .guess-canvas {
+:where([data-reduced]) main:has(.guess-form) .guess-canvas {
   flex: 1;
   min-height: 0;
   container-type: size;
   display: grid;
   place-items: center;
 }
-main:has(.guess-form) .guess-canvas canvas { width: min(100cqw, 100cqh); }
-#root:has(.guess-form) { container-name: guessing; }
+#root:not([data-reduced]) .guess-canvas { margin-block: auto; }
+#root:not([data-reduced]) .guess-letters input { width: 54px; height: 54px; }
+#root:not([data-reduced]) .field input { min-height: 54px; }
+:where([data-reduced]) main:has(.guess-form) .guess-canvas canvas { width: min(100cqw, 100cqh); }
+
 /* Keep the drawing, timer and answer controls together above the IME. */
 @container guessing (max-height: 640px) {
   main:has(.guess-form) { gap: 6px; padding-bottom: 8px; }
@@ -760,10 +748,14 @@ main:has(.guess-form) .guess-canvas canvas { width: min(100cqw, 100cqh); }
 @container guessing (max-width: 374px) and (max-height: 640px) {
   main:has(.guess-form) { padding-inline: 10px; }
 }
+@container guessing (max-width: 319px) {
+  main:has(.guess-form) { padding-inline: 4px; }
+  .guess-fields .guess-letters { gap: 1px; }
+}
 @container guessing (max-width: 599px) and (max-height: 420px) {
   .guess-details .guess-scores { display: none; }
 }
-@container (min-width: 600px) and (max-height: 480px) {
+@container guessing (min-width: 600px) and (max-height: 480px) {
   main:has(.guess-form) .guess-round {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
@@ -789,17 +781,16 @@ main:has(.guess-form) .guess-canvas canvas { width: min(100cqw, 100cqh); }
   .guess-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 }
 @media (orientation: landscape) and (max-height: 500px) {
-  #root:has(.guess-form), main:has(.guess-form) { max-width: none; }
-  #root:has(.guess-form) { min-height: 46px; }
+  #root[data-reduced]:has(.guess-form) { max-width: none; min-height: 46px; }
 }
-@container (min-width: 600px) and (max-height: 240px) {
+@container guessing (min-width: 600px) and (max-height: 240px) {
   main:has(.guess-form) { flex-direction: row; align-items: center; padding-block: 4px; }
   main:has(.guess-form) .guess-round { align-self: stretch; padding: 0; }
   main:has(.guess-form) .notice { max-width: 9em; max-height: 100%; overflow: auto; }
   .guess-form { flex: none; }
   .guess-letters { margin-top: 2px; }
 }
-@container (min-width: 600px) and (max-height: 96px) {
+@container guessing (min-width: 600px) and (max-height: 96px) {
   main:has(.guess-form) { padding-block: 0; }
   .guess-form { display: flex; align-items: center; }
   .guess-form .action { width: auto; }
@@ -863,18 +854,22 @@ main:has(.guess-form) .guess-canvas canvas { width: min(100cqw, 100cqh); }
   gap: 4px;
 }
 .guess-scores li {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px;
+  column-gap: 4px;
   min-width: 0;
+  min-height: 38px;
   padding: 3px 5px;
   background: #f2e9da;
   border-radius: 7px;
   font-size: 13px;
 }
 .guess-scores .is-drawer { background: #dbe3fa; }
-.score-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.guess-scores strong { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guess-scores .player-avatar, .score-name { grid-row: 1 / 3; }
+.score-name { overflow-wrap: anywhere; font-size: 12px; line-height: 1.15; }
+.guess-scores strong { justify-self: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guess-scores strong:last-child { grid-row: 1 / 3; }
 .drawer-label { color: var(--blue); font-size: 11px; white-space: nowrap; }
 .guessed-label {
   padding: 1px 4px;
