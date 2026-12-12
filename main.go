@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/gorilla/websocket"
 	"log"
+	"math/big"
 	randv2 "math/rand/v2"
 	"net/http"
 	"os"
@@ -17,6 +19,7 @@ import (
 )
 
 type Event struct {
+	Avatar                      int    `json:",omitempty"`
 	Mode                        string `json:",omitempty"`
 	DrawerID                    string `json:",omitempty"`
 	Kind, Room, Token, Name, ID string
@@ -27,22 +30,26 @@ type Event struct {
 	Seq                         int
 }
 type Message struct {
+	Avatar                        int
 	Type, Room, Name, Token, Mode string
 	Text                          string
 	Round, Seq                    int
 	Marks                         []Mark
 }
 type Player struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Online   bool   `json:"online"`
-	Departed bool   `json:"departed,omitempty"`
-	Ready    bool   `json:"ready,omitempty"`
-	Score    int    `json:"score"`
-	Token    string `json:"-"`
-	Marks    []Mark `json:"-"`
-	Seq      int    `json:"-"`
-	peer     *peer
+	lastGuess int64
+	Avatar    int    `json:"avatar"`
+	Submitted bool   `json:"submitted,omitempty"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Online    bool   `json:"online"`
+	Departed  bool   `json:"departed,omitempty"`
+	Ready     bool   `json:"ready,omitempty"`
+	Score     int    `json:"score"`
+	Token     string `json:"-"`
+	Marks     []Mark `json:"-"`
+	Seq       int    `json:"-"`
+	peer      *peer
 }
 type Room struct {
 	AnswerLength   int      `json:"answerLength,omitempty"`
@@ -110,6 +117,16 @@ func token(n int) string {
 	}
 	return strings.ToUpper(hex.EncodeToString(b))
 }
+
+// Keep legacy alphanumeric codes joinable while new rooms use the dial pad.
+func roomCode() string {
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		panic(err)
+	}
+	return fmt.Sprintf("%06d", n.Int64())
+}
+
 func find(r *Room, id string) *Player {
 	for _, p := range r.Players {
 		if p.ID == id {
@@ -148,7 +165,9 @@ func apply(e Event) {
 	case "mode", "deal", "refreshCards", "guessStart", "answer", "seal", "correct", "advance":
 		applyGuess(r, e)
 	case "join":
-		r.Players = append(r.Players, &Player{ID: e.ID, Token: e.Token, Name: e.Name})
+		r.Players = append(r.Players, &Player{ID: e.ID, Token: e.Token, Name: e.Name, Avatar: e.Avatar})
+	case "submit":
+		find(r, e.ID).Submitted = true
 	case "dissolve":
 		delete(rooms, e.Room)
 	case "ready":
@@ -197,6 +216,7 @@ func apply(e Event) {
 		r.playedArt[r.Art] = true
 		for _, p := range r.Players {
 			p.Ready = false
+			p.Submitted = false
 			p.Marks = nil
 			p.Seq = 0
 			p.Score = 0
@@ -305,8 +325,11 @@ func join(m Message, c *peer) (*Room, *Player, error) {
 			if m.Mode != "" && m.Mode != "copy" && m.Mode != "guess" {
 				return nil, nil, errors.New("未知玩法，请重新选择")
 			}
-			for {
-				code = token(3)
+			for tries := 0; ; tries++ {
+				if tries == 64 {
+					return nil, nil, errors.New("房间暂时已满，请稍后重试")
+				}
+				code = roomCode()
 				if rooms[code] == nil {
 					break
 				}
@@ -320,7 +343,10 @@ func join(m Message, c *peer) (*Room, *Player, error) {
 		if name == "" || utf8.RuneCountInString(name) > 12 {
 			return nil, nil, errors.New("昵称需要 1 至 12 个字")
 		}
-		e := Event{Kind: "join", Room: code, ID: token(4), Token: token(24), Name: name}
+		if m.Avatar < 0 || m.Avatar >= 10 {
+			return nil, nil, errors.New("请选择可用的头像")
+		}
+		e := Event{Kind: "join", Room: code, ID: token(4), Token: token(24), Name: name, Avatar: m.Avatar}
 		if m.Type == "create" {
 			e.Mode = m.Mode
 		}
@@ -438,8 +464,19 @@ func command(r *Room, p *Player, m Message) error {
 			timer(r)
 		}
 		state(r)
+	case "submit":
+		if r.Mode == "guess" || r.Phase != "draw" || m.Round != r.Round || p.Submitted || now >= r.Start+duration {
+			return nil
+		}
+		if p.Seq != m.Seq {
+			return errors.New("笔迹尚未同步，请稍后交画")
+		}
+		if err := record(Event{Kind: "submit", Room: r.Code, ID: p.ID}); err != nil {
+			return err
+		}
+		state(r)
 	case "ink":
-		if m.Round != r.Round || r.Phase != "draw" || now >= r.Start+duration {
+		if p.Submitted || m.Round != r.Round || r.Phase != "draw" || now >= r.Start+duration {
 			return errors.New("本轮已停止收笔")
 		}
 		if m.Seq > p.Seq {

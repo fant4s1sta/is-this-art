@@ -36,8 +36,7 @@ export async function launchGame(t) {
   });
   const url = "http://" + address;
   for (let i = 0; i < 100; i++) {
-    if (server.exitCode !== null)
-      throw Error("Game server exited during startup");
+    if (server.exitCode !== null) throw Error("Game server exited during startup");
     if (
       await fetch(url).then(
         (r) => r.ok,
@@ -104,43 +103,56 @@ export async function drawnScore(page) {
       ctx.drawImage(image, 0, 0);
       return ctx.getImageData(0, 0, surface.width, surface.height).data;
     };
-    const ink = pixels(board), target = pixels(original);
-    const isPaper = (data, i) =>
-      data[i] === 255 && data[i + 1] === 253 && data[i + 2] === 245;
-    let count = 0, credit = 0;
+    const ink = pixels(board),
+      target = pixels(original);
+    const isPaper = (data, i) => data[i] === 255 && data[i + 1] === 253 && data[i + 2] === 245;
+    let count = 0,
+      credit = 0;
     for (let i = 0; i < ink.length; i += 4) {
-      const blank = isPaper(ink, i), expectedBlank = isPaper(target, i);
+      const blank = isPaper(ink, i),
+        expectedBlank = isPaper(target, i);
       if (blank && expectedBlank) continue;
       count++;
       if (blank || expectedBlank) continue;
-      const difference = Math.max(...[0, 1, 2].map(k => Math.abs(ink[i+k] - target[i+k])));
+      const difference = Math.max(...[0, 1, 2].map((k) => Math.abs(ink[i + k] - target[i + k])));
       credit += 255 - difference;
     }
-    return count ? Math.round(1000 * credit / (255 * count)) / 10 : 0;
+    return count ? Math.round((1000 * credit) / (255 * count)) / 10 : 0;
   });
 }
 
 // The keyboard can resize and pan the visual viewport without changing CSS vh.
 export async function keyboard(page, height, offsetTop = 0) {
-  await page.evaluate(async ([height, offsetTop]) => {
-    for (const [key, value] of Object.entries({ height, offsetTop })) {
-      if (height) Object.defineProperty(visualViewport, key, { configurable: true, value });
-      else delete visualViewport[key];
-    }
-    visualViewport.dispatchEvent(new Event("resize"));
-    visualViewport.dispatchEvent(new Event("scroll"));
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  }, [height, offsetTop]);
+  await page.evaluate(
+    async ([height, offsetTop]) => {
+      for (const [key, value] of Object.entries({ height, offsetTop })) {
+        if (height) Object.defineProperty(visualViewport, key, { configurable: true, value });
+        else delete visualViewport[key];
+      }
+      visualViewport.dispatchEvent(new Event("resize"));
+      visualViewport.dispatchEvent(new Event("scroll"));
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    },
+    [height, offsetTop],
+  );
 }
 
 // Measure screen coordinates, including elements covered by the keyboard.
 export async function screenLayout(page, selector) {
-  return page.locator(selector).evaluateAll(async elements => {
+  return page.locator(selector).evaluateAll(async (elements) => {
     await document.fonts.ready;
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return elements.map(el => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return elements.map((el) => {
       const { x, y, width, height } = el.getBoundingClientRect();
-      return [x, y - visualViewport.offsetTop, width, height].map(n => Math.round(n * 10) / 10);
+      return [x, y - visualViewport.offsetTop, width, height].map((n) => Math.round(n * 10) / 10);
     });
   });
+}
+
+export async function setProfile(page, name) {
+  await page.getByRole("button", { name: "编辑昵称和头像" }).last().click();
+  await page.getByLabel("昵称", { exact: true }).fill(name);
+  const avatar = { 甲: "橘猫", 乙: "小兔", 丙: "小狗", 丁: "青蛙" }[name];
+  if (avatar) await page.getByRole("button", { name: avatar }).click();
+  await page.getByRole("button", { name: "保存资料" }).click();
 }

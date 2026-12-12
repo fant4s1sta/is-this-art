@@ -132,8 +132,24 @@ func guessChange(r *Room, e Event) error {
 	if (e.Kind == "guessStart" || e.Kind == "advance") && r.Round < 2*len(r.Players) {
 		e.Cards = drawCards(nil)
 	}
+	// Announce the completed turn only after its transition is durable.
+	var reveal map[string]any
+	if e.Kind == "advance" {
+		winners := slices.Clone(r.Winners)
+		if e.ID != "" {
+			winners = append(winners, e.ID)
+		}
+		reveal = map[string]any{"type": "reveal", "answer": r.answer, "drawer": r.Drawer, "winners": winners, "round": r.Round, "marks": find(r, r.Drawer).Marks}
+	}
 	if err := record(e); err != nil {
 		return err
+	}
+	if reveal != nil {
+		for _, player := range r.Players {
+			if player.peer != nil {
+				player.peer.send(reveal)
+			}
+		}
 	}
 	// The artist may still have local strokes that missed the deadline.
 	if e.Kind == "seal" {
@@ -212,6 +228,14 @@ func guessCommand(r *Room, p *Player, m Message, now int64) (bool, error) {
 			}
 		}
 		if !strings.EqualFold(value, r.answer) {
+			if utf8.RuneCountInString(value) == r.AnswerLength && now-p.lastGuess >= 500 {
+				p.lastGuess = now
+				for _, player := range r.Players {
+					if player.peer != nil {
+						player.peer.send(map[string]any{"type": "attempt", "id": p.ID, "text": value, "round": r.Round})
+					}
+				}
+			}
 			return true, errors.New("还没猜中，再试一次")
 		}
 		e := Event{Kind: "correct", Room: r.Code, ID: p.ID, DrawerID: r.Drawer}

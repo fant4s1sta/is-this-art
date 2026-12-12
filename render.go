@@ -105,7 +105,7 @@ func loadPictures() {
 	}
 }
 func valid(m Mark, canvasHeight int) bool {
-	return m.Tool >= 0 && m.Tool <= 5 && m.Color >= 0 && m.Color < len(palette)+0x1000000 && m.X >= 0 && m.X < width && m.Y >= 0 && m.Y < canvasHeight && (m.Size == 2 || m.Size == 5 || m.Size == 10)
+	return m.Tool >= 0 && m.Tool <= 7 && m.Color >= 0 && m.Color < len(palette)+0x1000000 && m.X >= 0 && m.X < width && m.Y >= 0 && m.Y < canvasHeight && (m.Size == 2 || m.Size == 5 || m.Size == 10)
 }
 func score(marks []Mark, target []rgb) int {
 	return pixelScore(renderMarks(marks), target)
@@ -119,20 +119,36 @@ func renderMarks(marks []Mark) []rgb {
 	return paintMarks(marks, pixels)
 }
 func paintMarks(marks []Mark, pixels []rgb) []rgb {
-	var groups [][]int
+	// History commands operate on whole strokes. A clear is itself undoable.
+	var groups, undone [][]int
 	for i, m := range marks {
-		if m.Tool == 5 {
-			if len(groups) > 0 {
-				groups = groups[:len(groups)-1]
+		switch m.Tool {
+		case 5:
+			if n := len(groups); n > 0 {
+				undone = append(undone, groups[n-1])
+				groups = groups[:n-1]
 			}
-			continue
+		case 6:
+			if n := len(undone); n > 0 {
+				groups = append(groups, undone[n-1])
+				undone = undone[:n-1]
+			}
+		default:
+			undone = nil
+			if m.Begin || m.Tool == 7 || len(groups) == 0 || (i > 0 && marks[i-1].Tool >= 5) {
+				groups = append(groups, nil)
+			}
+			g := len(groups) - 1
+			groups[g] = append(groups[g], i)
 		}
-		if m.Begin || len(groups) == 0 {
-			groups = append(groups, nil)
-		}
-		g := len(groups) - 1
-		groups[g] = append(groups[g], i)
 	}
+	for i := len(groups) - 1; i >= 0; i-- {
+		if marks[groups[i][0]].Tool == 7 {
+			groups = groups[i+1:]
+			break
+		}
+	}
+
 	for _, group := range groups {
 		for j, index := range group {
 			m := marks[index]

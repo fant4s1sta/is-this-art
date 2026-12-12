@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRematchWhenLastUnreadyPlayerLeaves(t *testing.T) {
@@ -57,4 +58,49 @@ func TestRematchWhenLastUnreadyPlayerLeaves(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(rooms[code])
+}
+
+func TestSubmittedWorkRestoresAndUnlocksNextRound(t *testing.T) {
+	const code = "submit-test"
+	file, err := os.Create(filepath.Join(t.TempDir(), "journal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	previous := store
+	store = &journal{file: file}
+	defer func() { store = previous; delete(rooms, code) }()
+	for _, event := range []Event{
+		{Kind: "join", Room: code, ID: "a", Avatar: 8},
+		{Kind: "start", Room: code, Art: "pears", At: time.Now().UnixMilli()},
+		{Kind: "ink", Room: code, ID: "a", Seq: 1, Marks: []Mark{{Size: 2, Begin: true}}},
+	} {
+		if err := record(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := rooms[code]
+	p := r.Players[0]
+	if err := command(r, p, Message{Type: "submit", Round: 1, Seq: 2}); err == nil || p.Submitted {
+		t.Fatal("accepted unsynced submission")
+	}
+	if err := command(r, p, Message{Type: "submit", Round: 1, Seq: 1}); err != nil {
+		t.Fatal(err)
+	}
+	delete(rooms, code)
+	if err := store.restore(apply); err != nil {
+		t.Fatal(err)
+	}
+	r = rooms[code]
+	p = r.Players[0]
+	if !p.Submitted || p.Avatar != 8 || r.Phase != "draw" {
+		t.Fatal("submission lost or ended round")
+	}
+	if err := command(r, p, Message{Type: "ink", Round: 1, Seq: 2, Marks: []Mark{{Size: 2}}}); err == nil {
+		t.Fatal("changed submitted work")
+	}
+	apply(Event{Kind: "start", Room: code, Art: "pears"})
+	if p.Submitted || len(p.Marks) != 0 {
+		t.Fatal("submission carried into next round")
+	}
 }

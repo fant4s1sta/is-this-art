@@ -3,6 +3,8 @@ import type { Mark } from "./paint";
 export type Player = {
   id: string;
   name: string;
+  avatar?: number;
+  submitted?: boolean;
   online: boolean;
   departed?: boolean;
   ready?: boolean;
@@ -54,8 +56,13 @@ let films: Record<string, Mark[]> = {},
   unsent: Mark[] = [],
   ack = 0,
   sent = 0;
-let live: Mark[] = [], secret = "";
+let live: Mark[] = [],
+  secret = "";
 export type CardHand = { round: number; words: string[]; refreshesLeft: number };
+export type Reveal = { round: number; drawer: string; winners: string[]; answer: string; marks: Mark[] };
+export type Attempt = { id: string; text: string };
+let attempts: Attempt[] = [],
+  reveal: Reveal | undefined;
 let hand: CardHand | undefined;
 const listeners = new Set<() => void>();
 function notify() {
@@ -74,13 +81,7 @@ function send(msg: unknown) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 function pump() {
-  if (
-    !ticket ||
-    !online ||
-    room?.phase !== "draw" ||
-    ws?.readyState !== WebSocket.OPEN
-  )
-    return;
+  if (!ticket || !online || room?.phase !== "draw" || ws?.readyState !== WebSocket.OPEN) return;
   for (const batch of ticket.pending) {
     if (batch.seq <= sent) continue;
     if (ws.bufferedAmount > 65536) {
@@ -107,45 +108,41 @@ export function add(m: Mark) {
   if (unsent.length >= 96) flush();
   else if (!flushTimer) flushTimer = window.setTimeout(flush, 60);
 }
-export function enter(name: string, code?: string, mode = "copy") {
+export function enter(name: string, code?: string, mode = "copy", avatar = 0) {
   if (busy || online) return;
   clearTimeout(timer);
   busy = true;
   error = "";
   notify();
   const socket = new WebSocket(
-    (location.protocol === "https:" ? "wss://" : "ws://") +
-      location.host +
-      "/ws",
+    (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws",
   );
   ws = socket;
   socket.onopen = () =>
     send(
       ticket
         ? { type: "join", room: ticket.code, token: ticket.token }
-        : code ? { type: "join", room: code, name } : { type: "create", mode, name },
+        : code
+          ? { type: "join", room: code, name, avatar }
+          : { type: "create", mode, name, avatar },
     );
   socket.onmessage = (e) => {
     const m = JSON.parse(e.data);
     switch (m.type) {
       case "welcome": {
         hand = undefined;
+        try {
+          localStorage.setItem("party.recent", m.code);
+        } catch {}
         const prior = ticket;
         ticket = {
           code: m.code,
           token: m.token,
           id: m.id,
           round: m.round,
-          pending:
-            prior && prior.round === m.round
-              ? prior.pending.filter((b) => b.seq > m.seq)
-              : [],
+          pending: prior && prior.round === m.round ? prior.pending.filter((b) => b.seq > m.seq) : [],
         };
-        mine = [
-          ...(m.marks ?? []),
-          ...ticket.pending.flatMap((b) => b.marks),
-          ...unsent,
-        ];
+        mine = [...(m.marks ?? []), ...ticket.pending.flatMap((b) => b.marks), ...unsent];
         ack = sent = m.seq;
         online = true;
         busy = false;
@@ -156,8 +153,15 @@ export function enter(name: string, code?: string, mode = "copy") {
         break;
       }
       case "state": {
+        if (room?.round !== m.room.round) {
+          attempts = [];
+          if (reveal && reveal.round !== m.room.round - 1) reveal = undefined;
+        }
         room = m.room as Room;
-        if (room.phase === "prompt") { live = []; secret = ""; }
+        if (room.phase === "prompt") {
+          live = [];
+          secret = "";
+        }
         if (room.mode === "guess") error = "";
         offset = m.now - Date.now();
         if (ticket && ticket.round !== room.round) {
@@ -186,6 +190,12 @@ export function enter(name: string, code?: string, mode = "copy") {
           pump();
         }
         return;
+      case "attempt":
+        if (room?.round === m.round) attempts = [...attempts.slice(-2), { id: m.id, text: m.text }];
+        break;
+      case "reveal":
+        reveal = { ...m, winners: m.winners ?? [], marks: m.marks ?? [] };
+        break;
       case "canvas":
         live = m.marks ?? [];
         break;
@@ -199,12 +209,18 @@ export function enter(name: string, code?: string, mode = "copy") {
         secret = m.text;
         break;
       case "films":
-        films = Object.fromEntries(
-          Object.entries(m.lines).map(([k, v]) => [k, v ?? []]),
-        ) as Record<string, Mark[]>;
+        films = Object.fromEntries(Object.entries(m.lines).map(([k, v]) => [k, v ?? []])) as Record<
+          string,
+          Mark[]
+        >;
         break;
       case "left":
         urlCode = undefined;
+        reveal = undefined;
+        attempts = [];
+        live = [];
+        secret = "";
+        films = {};
         error = m.message || "";
         ticket = null;
         save();
@@ -234,10 +250,7 @@ export function enter(name: string, code?: string, mode = "copy") {
     busy = false;
     if (ticket) {
       error = "连接中断，正在重连…";
-      timer = window.setTimeout(
-        () => enter("", ticket?.code),
-        Math.min(5000, 450 * 2 ** retry++),
-      );
+      timer = window.setTimeout(() => enter("", ticket?.code), Math.min(5000, 450 * 2 ** retry++));
     }
     notify();
   };
@@ -250,7 +263,7 @@ export function now() {
   return Date.now() + offset;
 }
 export function command(type: string, round?: number, text?: string) {
-  if (type === "seal") flush();
+  if (type === "seal" || type === "submit") flush();
   send({ type, round, text, seq: ticket?.pending.at(-1)?.seq ?? ack });
 }
 export const myMarks = () => mine;
@@ -266,5 +279,21 @@ export function useGame() {
       window.removeEventListener("pagehide", flush);
     };
   }, []);
-  return { ticket, room, online, error, busy, films, urlCode, live, secret, hand: room && room.phase === "prompt" && ticket?.id === room.drawer && hand?.round === room.round ? hand : undefined };
+  return {
+    ticket,
+    room,
+    online,
+    error,
+    busy,
+    films,
+    urlCode,
+    attempts,
+    reveal,
+    live,
+    secret,
+    hand:
+      room && room.phase === "prompt" && ticket?.id === room.drawer && hand?.round === room.round
+        ? hand
+        : undefined,
+  };
 }

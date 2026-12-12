@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { drawnScore, launchGame, image, waitForImage, stroke } from "./helpers.mjs";
+import { setProfile, drawnScore, launchGame, image, waitForImage, stroke } from "./helpers.mjs";
 
 // A frame-level relay to the real Go server. Ordered delivery models TCP.
 // Closing both halves and rejecting new connections models an unavailable link.
@@ -87,7 +87,7 @@ async function until(check, timeout = 6000) {
   assert.fail("Condition did not become true: " + check);
 }
 async function sample(page) {
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
   return {
     png: await image(page.getByLabel("我的画布")),
     score: await drawnScore(page),
@@ -112,22 +112,20 @@ async function scenario(browser, url, mode) {
     }
     const link = await controlLink(guest);
     await host.goto(url);
-    await host.getByLabel("画家艺名").fill("房主");
+    await setProfile(host, "房主");
+    await host.getByRole("button", { name: "临摹大赛" }).tap();
     await host.getByRole("button", { name: /创建房间/ }).tap();
-    await host.getByText("画友签到").waitFor();
+    await host.getByText("房间成员").waitFor();
     await guest.goto(host.url());
-    await guest.getByLabel("画家艺名").fill("断线画友");
+    await setProfile(guest, "断线画友");
     await guest.getByRole("button", { name: /确认加入/ }).tap();
     await host.locator(".roster").getByText("断线画友", { exact: true }).waitFor();
-    await host.getByRole("button", { name: /开始作画/ }).tap();
+    await host.getByRole("button", { name: /开始游戏/ }).tap();
     await guest.getByLabel("我的画布").waitFor();
     await guest.getByLabel("笔刷粗细").selectOption("10");
     await stroke(guest, 0.2, 0);
     let base = await sample(guest);
-    await until(
-      () =>
-        link.offered.size > 0 && link.ack === Math.max(...link.offered.keys()),
-    );
+    await until(() => link.offered.size > 0 && link.ack === Math.max(...link.offered.keys()));
     let baseSeq = link.ack;
     const deadline = link.round.start + 60000;
     const crossesDeadline = mode === "late" || mode === "partial";
@@ -149,18 +147,13 @@ async function scenario(browser, url, mode) {
         cdp.send("Input.dispatchTouchEvent", {
           type,
           touchPoints:
-            type === "touchEnd"
-              ? []
-              : [{ x: box.x + box.width * x, y: box.y + box.height * 0.64 }],
+            type === "touchEnd" ? [] : [{ x: box.x + box.width * x, y: box.y + box.height * 0.64 }],
         });
       try {
         await touch("touchStart", 0.22);
         await touch("touchMove", 0.4);
         base = await sample(guest);
-        await until(
-          () =>
-            link.ack > baseSeq && link.ack === Math.max(...link.offered.keys()),
-        );
+        await until(() => link.ack > baseSeq && link.ack === Math.max(...link.offered.keys()));
         baseSeq = link.ack;
         link.down = true;
         link.cut();
@@ -188,23 +181,15 @@ async function scenario(browser, url, mode) {
       await delay(350);
       link.down = false;
     } else {
-      await until(
-        () =>
-          link.ack > baseSeq && link.ack === Math.max(...link.offered.keys()),
-      );
+      await until(() => link.ack > baseSeq && link.ack === Math.max(...link.offered.keys()));
       assert.ok(Date.now() < deadline, "last batch acknowledged before cutoff");
     }
     const expected = crossesDeadline ? base : local;
     for (const page of [host, guest]) {
-      await page
-        .getByRole("heading", { name: "最终排名" })
-        .waitFor({ timeout: 23000 });
+      await page.getByRole("heading", { name: "最终排名" }).waitFor({ timeout: 23000 });
       const row = page.locator(".rank-row").filter({ hasText: "断线画友" });
       assert.equal(await image(row.locator("canvas")), expected.png);
-      assert.equal(
-        Number(await row.locator("strong").innerText()),
-        expected.score,
-      );
+      assert.equal(Number(await row.locator("strong").innerText()), expected.score);
     }
     // Go omits a false "begin" when serializing continuation samples.
     const normalize = (mark) => ({ ...mark, begin: Boolean(mark.begin) });
@@ -212,10 +197,7 @@ async function scenario(browser, url, mode) {
       .sort(([a], [b]) => a - b)
       .filter(([seq]) => !crossesDeadline || seq <= baseSeq)
       .flatMap(([, marks]) => marks);
-    assert.deepEqual(
-      link.films[link.player].map(normalize),
-      offered.map(normalize),
-    );
+    assert.deepEqual(link.films[link.player].map(normalize), offered.map(normalize));
     const times = link.films[link.player].map((m) => m.t);
     assert.deepEqual(
       times,
@@ -233,30 +215,24 @@ async function scenario(browser, url, mode) {
     await Promise.all(contexts.map((c) => c.close()));
   }
 }
-test(
-  "weak links and reconnects around the real round deadline",
-  { timeout: 125000 },
-  async (t) => {
-    const url = await launchGame(t);
-    const browser = await chromium.launch({
-      channel: process.env.CHROME_PATH ? undefined : "chrome",
-      executablePath: process.env.CHROME_PATH,
-      headless: true,
-    });
-    try {
-      const results = await Promise.allSettled(
-        ["weak", "recover", "late", "lost-ack", "partial"].map((mode) =>
-          scenario(browser, url, mode),
-        ),
-      );
-      for (const [i, r] of results.entries())
-        if (r.status === "rejected") console.error("case", i, r.reason);
-      assert.ok(
-        results.every((r) => r.status === "fulfilled"),
-        "all network scenarios passed",
-      );
-    } finally {
-      await browser.close();
-    }
-  },
-);
+test("weak links and reconnects around the real round deadline", { timeout: 125000 }, async (t) => {
+  const url = await launchGame(t);
+  const browser = await chromium.launch({
+    channel: process.env.CHROME_PATH ? undefined : "chrome",
+    executablePath: process.env.CHROME_PATH,
+    headless: true,
+  });
+  try {
+    const results = await Promise.allSettled(
+      ["weak", "recover", "late", "lost-ack", "partial"].map((mode) => scenario(browser, url, mode)),
+    );
+    for (const [i, r] of results.entries())
+      if (r.status === "rejected") console.error("case", i, r.reason);
+    assert.ok(
+      results.every((r) => r.status === "fulfilled"),
+      "all network scenarios passed",
+    );
+  } finally {
+    await browser.close();
+  }
+});

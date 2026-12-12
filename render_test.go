@@ -67,3 +67,32 @@ func TestPixelScore(t *testing.T) {
 		}
 	}
 }
+
+func TestDrawingHistory(t *testing.T) {
+	pen := Mark{X: 30, Y: 20, Begin: true, Size: 5}
+	next := Mark{X: 40, Y: 30, Size: 5}
+	undo, redo, clear := Mark{Tool: 5, Size: 2}, Mark{Tool: 6, Size: 2}, Mark{Tool: 7, Size: 2}
+	for _, m := range []Mark{undo, redo, clear} {
+		if !valid(m, height) {
+			t.Fatal("history tool rejected", m)
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		marks   []Mark
+		visible bool
+	}{
+		{"undo stroke", []Mark{pen, next, undo}, false},
+		{"redo stroke", []Mark{pen, next, undo, redo}, true},
+		{"undo clear", []Mark{pen, next, clear, undo}, true},
+		{"redo clear", []Mark{pen, next, clear, undo, redo}, false},
+		{"new stroke invalidates redo", []Mark{pen, next, undo, {X: 120, Y: 70, Size: 5, Begin: true}, redo}, false},
+	} {
+		pixels := renderMarks(tc.marks)
+		for _, m := range []Mark{pen, next} {
+			if (pixels[m.Y*width+m.X] != paper) != tc.visible {
+				t.Error(tc.name)
+			}
+		}
+	}
+}

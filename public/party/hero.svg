@@ -1,0 +1,51 @@
+<svg class="hero" viewBox="0 0 370 236" xmlns="http://www.w3.org/2000/svg" stroke-linecap="round" stroke-linejoin="round" stroke="#28233e" stroke-width="4.4" fill="none" aria-label="涂鸦派对">
+<defs>
+<g id="shine"><path d="M0-17Q3-3 15 0Q2 3 0 18Q-3 3-15 0Q-3-2 0-17Z" fill="#ffdc36" stroke-width="3.3"/></g>
+<g id="word" stroke-width="10" font-size="69" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-weight="800">
+<text x="76" y="191" transform="rotate(-9 76 165)">涂</text><text x="147" y="184" transform="rotate(4 147 155)">鸦</text><text x="219" y="190" transform="rotate(-6 219 160)">派</text><text x="290" y="185" transform="rotate(10 290 160)">对</text>
+</g>
+</defs>
+<g stroke-width="3.6">
+<path fill="#fff" d="M5 98Q-4 79 17 74Q15 49 43 51Q60 52 64 68Q89 64 90 94Q89 108 64 107L19 107Q9 107 5 98Z" stroke="none"/>
+<path fill="#fff" d="M281 103Q275 83 298 81Q308 60 331 72Q343 77 341 91Q365 86 366 105Q370 121 350 121L301 121Q280 121 281 103Z" stroke="none"/>
+<use href="#shine" transform="translate(66 41) scale(.95)"/><use href="#shine" transform="translate(332 65) scale(.8)"/>
+<path d="M178 47l-3-12m16 16 6-11M45 118l-15-6m15 20-20 2m306-4 16-7" stroke-width="5"/>
+<path d="M21 54l-5-10m270-20 8-8" stroke="#fff" stroke-width="7"/>
+</g>
+<g transform="rotate(10 236 100)">
+<path fill="#fff" d="M201 76C184 20 202 6 218 16C231 24 226 56 226 64L239 63Q249 8 271 18Q292 26 262 78Q288 93 276 128Q272 154 235 157C187 164 164 113 201 76Z"/>
+<path stroke="#ffafc6" stroke-width="10" d="M210 31Q206 43 213 60M266 33Q259 42 254 61"/>
+<path stroke-width="6" d="M211 96v6m36-3-10 2 9 4"/>
+<path fill="#ff8493" d="M218 107Q224 111 232 107Q226 127 218 107Z" stroke-width="3.5"/>
+<path stroke="#ff9daa" stroke-width="9" d="M199 107h6m39 6h6"/>
+</g>
+<g transform="rotate(-10 133 110)">
+<path fill="#ffb53e" d="M76 106Q71 90 80 49Q82 38 94 46L119 63Q133 59 149 65L175 48Q184 43 185 56L187 97Q200 113 184 138Q172 161 132 157Q70 157 76 106Z"/>
+<path fill="#ff8b80" stroke="none" d="M88 76l2-19 17 13ZM160 69l15-11 1 20Z"/>
+<path stroke="#dc752a" stroke-width="6" d="M122 67l1 8m10-9v13m10-11-1 8M80 103l9 3m-9 7 8 2m97-11-10 2m10 8-8 2"/>
+<path fill="#fff3d7" stroke="none" d="M94 134Q96 116 114 110L130 97L146 111Q163 116 165 137Q127 163 94 134Z"/>
+<path stroke-width="7" d="M109 96v5m43-5v5"/>
+<path fill="#ff8287" d="M121 112Q130 118 140 112Q140 128 130 128T121 112Z" stroke-width="3.6"/>
+<path stroke-width="4" d="M117 110Q125 117 130 108Q135 117 143 110"/>
+<path stroke="#ff8781" stroke-width="10" d="M97 110h6m54 0h6"/>
+</g>
+<g transform="rotate(-30 67 125)">
+<path fill="#ffdc43" d="M52 149V72L66 43L81 72V149Z"/>
+<path fill="#ffe4bc" d="M52 72L66 43L81 72L73 78L66 72L59 78Z"/><path fill="#28233e" d="M61 55L66 43L72 55Z"/><path d="M66 77v68" stroke="#f39c22" stroke-width="6"/>
+</g>
+<g transform="rotate(31 296 113)">
+<path fill="#ff7782" d="M281 155L286 88H306L312 155Z"/>
+<path fill="#c3b5ff" d="M282 81H310V102H282Z"/>
+<path fill="#fff" d="M282 82Q263 69 292 34Q293 51 308 56Q323 64 310 82Z"/>
+<path fill="#9571f9" d="M279 61Q281 52 292 34Q293 51 308 56Q317 60 316 69Q310 74 303 65Q297 75 291 65Q287 61 279 61Z" stroke-width="3"/>
+</g>
+<g transform="rotate(-2 185 178)" fill="#28233e">
+<use href="#word" transform="translate(0 7)" stroke-width="12"/>
+<use href="#word"/>
+<g font-size="69" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-weight="800" stroke-width=".7">
+<g fill="#ffdf45" stroke="#ffdf45"><text x="76" y="191" transform="rotate(-9 76 165)">涂</text><text x="147" y="184" transform="rotate(4 147 155)">鸦</text></g>
+<g fill="#fff" stroke="#fff"><text x="219" y="190" transform="rotate(-6 219 160)">派</text><text x="290" y="185" transform="rotate(10 290 160)">对</text></g></g>
+</g>
+<use href="#shine" transform="translate(25 184) scale(.77)"/><use href="#shine" transform="translate(342 159) scale(.95)"/>
+<path d="M119 221Q178 208 250 215L227 223" stroke="#fff" stroke-width="7"/>
+</svg>
