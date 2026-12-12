@@ -132,3 +132,15 @@ export async function keyboard(page, height, offsetTop = 0) {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }, [height, offsetTop]);
 }
+
+// Measure screen coordinates, including elements covered by the keyboard.
+export async function screenLayout(page, selector) {
+  return page.locator(selector).evaluateAll(async elements => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return elements.map(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [x, y - visualViewport.offsetTop, width, height].map(n => Math.round(n * 10) / 10);
+    });
+  });
+}

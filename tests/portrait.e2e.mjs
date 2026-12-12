@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { keyboard, launchGame } from "./helpers.mjs";
+import { keyboard, launchGame, screenLayout } from "./helpers.mjs";
 
 test("portrait screens fit every game phase with a full room", async t => {
   const url = await launchGame(t);
@@ -91,10 +91,16 @@ test("portrait screens fit every game phase with a full room", async t => {
     await check(".museum");
     await page.getByRole("button", {name: "加入房间"}).tap();
     await check(".code");
+    const joinLayout = () => screenLayout(page, "main, .museum, .museum h1, .field input, .museum button");
+    const baseline = await joinLayout();
+    // Some WebViews resize the layout viewport together with the visual one.
     await page.setViewportSize({ width, height: height - 240 });
-    await check(".code");
-    assert.ok((await page.locator(".code input").boundingBox()).height >= 44);
+    assert.deepEqual(await joinLayout(), baseline);
+    await page.locator(".code input").blur();
+    await page.setViewportSize({ width, height: height - 120 });
+    assert.deepEqual(await joinLayout(), baseline, "Blur must not resize the page as the keyboard slides away");
     await page.setViewportSize({ width, height });
+    assert.deepEqual(await joinLayout(), baseline);
     await page.getByRole("button", {name: "收起"}).tap();
     await page.getByLabel("画家艺名").fill("房主");
     await page.getByRole("button", {name: "创建房间"}).tap();
@@ -144,7 +150,7 @@ test("portrait screens fit every game phase with a full room", async t => {
   }
 });
 
-test("mobile guess controls stay tappable above the keyboard in a full room", async t => {
+test("keyboard overlays the unchanged full-room layout and Enter submits guesses", async t => {
   const url = await launchGame(t);
   const browser = await chromium.launch({
     channel: process.env.CHROME_PATH ? undefined : "chrome",
@@ -179,64 +185,46 @@ test("mobile guess controls stay tappable above the keyboard in a full room", as
   await page.goto(url + "?room=" + room.code);
   assert.equal(await page.locator("input:focus").count(), 0, "An invite must not pop up the keyboard");
   await page.getByLabel("画家艺名").fill("玩家1");
+  const inviteLayout = () => screenLayout(page, ".museum, .field input, .museum button");
+  const invite = await inviteLayout();
   await keyboard(page, 360, 80);
-  await page.getByRole("button", { name: "确认加入" }).tap();
+  assert.deepEqual(await inviteLayout(), invite);
+  await page.getByLabel("画家艺名").press("Enter");
   const fields = page.getByRole("group", { name: /猜猜画的是什么/ }).getByRole("textbox");
   await fields.first().waitFor();
-  await page.evaluate(() => document.fonts.ready);
-  await checkGuessLayout();
   await keyboard(page);
   const viewportMeta = await page.locator('meta[name="viewport"]').getAttribute("content");
-  assert.doesNotMatch(viewportMeta, /interactive-widget\s*=\s*overlays-content/i);
-
-  async function checkGuessLayout() {
-    const issues = await page.locator(".guess-canvas canvas, .guess-form input, .guess-form button").evaluateAll(controls => {
-      const { width, height, offsetTop } = visualViewport;
-      return controls.filter(control => {
-        const box = control.getBoundingClientRect();
-        return box.top < offsetTop - 1 || box.bottom > offsetTop + height + 1
-          || box.left < -1 || box.right > width + 1 || box.width < 44 || box.height < 44
-          || !control.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-      }).map(control => control.getAttribute("aria-label") || control.textContent || control.tagName);
-    });
-    assert.deepEqual(issues, [], "The drawing and tappable guess controls must fit above the keyboard");
-  }
-
-  const canvas = page.locator(".guess-canvas canvas");
-  const restingCanvas = await canvas.boundingBox();
+  assert.match(viewportMeta, /interactive-widget\s*=\s*overlays-content/i);
+  const layout = () => screenLayout(page,
+    "main, header, header b, .guess-scores li, .guess-canvas canvas, .guess-form input, .guess-form button");
+  const resting = await layout();
   await fields.first().tap();
   for (const height of [490, 400, 300, 260, 360]) {
     await keyboard(page, height, 52);
-    await checkGuessLayout();
-    const box = await canvas.boundingBox();
-    assert.ok(box.width >= height - 180, `Canvas too small at ${height}px: ${box.width}px`);
+    assert.deepEqual(await layout(), resting, "The keyboard must not move or resize the game");
   }
-  const compactCanvas = await canvas.boundingBox();
   await fields.first().fill("这次没有猜中");
-  await page.getByRole("button", { name: "提交猜测" }).tap();
+  await page.keyboard.press("Enter");
   await page.getByText("还没猜中，再试一次").waitFor();
   assert.ok(await fields.first().evaluate(field => document.activeElement === field));
-  assert.deepEqual(await canvas.boundingBox(), compactCanvas);
+  assert.deepEqual(await layout(), resting);
   await fields.first().fill("特");
-  await checkGuessLayout();
   await keyboard(page);
   assert.ok(await fields.nth(1).evaluate(field => document.activeElement === field));
   assert.equal(await fields.first().inputValue(), "特");
-  assert.deepEqual(await canvas.boundingBox(), restingCanvas);
+  assert.deepEqual(await layout(), resting);
 
-  for (const [width, height] of [[280, 260], [320, 260], [360, 300], [390, 420], [430, 510]]) {
-    await page.setViewportSize({ width, height: 812 });
+  for (const [width, height] of [[280, 260], [320, 260], [360, 300], [390, 420], [430, 510], [740, 50]]) {
+    await page.setViewportSize({ width, height: width === 740 ? 375 : 812 });
+    const before = await layout();
     await keyboard(page, height, 90);
-    await checkGuessLayout();
+    assert.deepEqual(await layout(), before, `Keyboard changed layout at ${width}px`);
+    await keyboard(page);
+    assert.deepEqual(await layout(), before);
   }
-
-  await page.setViewportSize({ width: 740, height: 375 });
-  await keyboard(page, 200, 35);
-  await fields.nth(1).fill(answer.slice(1));
-  await checkGuessLayout();
   await keyboard(page, 50, 164);
-  await checkGuessLayout();
-  await page.getByRole("button", { name: "提交猜测" }).tap();
+  await fields.nth(1).fill(answer.slice(1));
+  await page.keyboard.press("Enter");
   await page.getByText(/获得 5 分/).waitFor();
   assert.equal((await page.locator("#root").boundingBox()).y, 164);
   await keyboard(page);

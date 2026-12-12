@@ -681,7 +681,7 @@ function GuessFields({ length, enabled, error, submit }: {
       />)}</div>
     </fieldset>
     <button className="action" disabled={!enabled || !complete}
-      aria-label="提交猜测" onMouseDown={e => e.preventDefault()}>提交<span>猜测</span></button>
+      onMouseDown={e => e.preventDefault()}>提交猜测</button>
   </form>;
 }
 
@@ -710,14 +710,10 @@ function GuessGame({ room, id, online, live, secret, hand, error }: {
   }
   if (room.phase === "draw" && drawing) return <Board room={room} online={online} secret={secret} />;
   return <>
-    <div className="guess-round">
-      <div className="guess-details">
-        <Top title={prompt ? "画家选词" : room.phase === "draw" ? "看画猜题" : "最后抢答"} detail={`第 ${Math.ceil(room.round / room.players.length)} / 2 轮`} />
-        <GuessScores room={room} />
-        <p><span>{drawer?.name} 作画</span>　{prompt ? (drawing ? "选一张词卡，开始作画" : "等待画家选词") : `剩余 ${seconds} 秒`}</p>
-      </div>
-      {!prompt && <div className="guess-canvas"><Thumb marks={live} time={60000} height={W} /></div>}
-    </div>
+    <Top title={prompt ? "画家选词" : room.phase === "draw" ? "看画猜题" : "最后抢答"} detail={`第 ${Math.ceil(room.round / room.players.length)} / 2 轮`} />
+    <GuessScores room={room} />
+    <p>{drawer?.name} 作画　{prompt ? (drawing ? "选一张词卡，开始作画" : "等待画家选词") : `剩余 ${seconds} 秒`}</p>
+    {!prompt && <div className="guess-canvas"><Thumb marks={live} time={60000} height={W} /></div>}
     {prompt && drawing && hand && <>
       <div className="word-cards" role="group" aria-label="本回合词卡">
         {hand.words.map(word => <button key={word} disabled={!online} onClick={() => command("answer", room.round, word)}>{word}</button>)}
@@ -739,25 +735,40 @@ function App() {
     const main = screen.current!;
     const viewport = main.parentElement!;
     const visual = window.visualViewport;
-    // Track keyboard resize and browser panning together, including while the
-    // focused form unmounts. Pinch zoom must remain native.
-    let frame = 0, fullWidth = 0, fullHeight = 0;
+    // Overlay the keyboard even in WebViews that shrink the layout viewport.
+    // A width change (rotation or split view) starts a new layout.
+    let frame = 0, settleTimer = 0, layoutWidth = 0, layoutHeight = 0;
     function syncViewport() {
-      frame = 0;
-      if (!visual || visual.scale !== 1 || visual.height <= 0) return;
-      // Some WebViews resize both viewports. Keep the pre-focus height until
-      // the keyboard closes, but discard it when the device rotates.
+      if (visual && visual.scale !== 1) return;
+      clearTimeout(settleTimer);
       const { clientWidth, clientHeight } = document.documentElement;
-      if (fullWidth !== clientWidth || !main.querySelector("input:focus")) {
-        fullWidth = clientWidth;
-        fullHeight = clientHeight;
+      const active = document.activeElement;
+      const typing = active instanceof HTMLInputElement && active.type === "text";
+      // Blur can precede the closing animation. Wait for the original height,
+      // or accept a genuinely resized window once viewport events settle.
+      const closing = viewport.style.padding && (visual?.height ?? clientHeight) < layoutHeight - 1;
+      if (clientWidth !== layoutWidth || (!typing && !closing)) {
+        layoutWidth = clientWidth;
+        layoutHeight = clientHeight;
+        viewport.style.height = clientHeight + "px";
+        viewport.style.maxWidth = clientWidth > clientHeight ? "460px" : "none";
+        viewport.style.removeProperty("padding");
+      } else if (!typing) {
+        settleTimer = window.setTimeout(() => {
+          viewport.style.removeProperty("padding");
+          syncViewport();
+        }, 350);
       }
-      viewport.toggleAttribute("data-reduced", visual.height < fullHeight - 1);
-      viewport.style.setProperty("--visible-height", visual.height + "px");
-      viewport.style.setProperty("--visible-top", Math.max(0, visual.offsetTop) + "px");
+      // The keyboard can also replace the home indicator's safe area.
+      if (typing && !viewport.style.padding) viewport.style.padding = getComputedStyle(viewport).padding;
+      // Compensate for the browser panning to reveal the focused field.
+      viewport.style.top = Math.max(0, visual?.offsetTop ?? 0) + "px";
     }
     function scheduleSync() {
-      if (!frame) frame = requestAnimationFrame(syncViewport);
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        syncViewport();
+      });
     }
     syncViewport();
     // Measure the safe area and the untransformed page independently. Extra
@@ -779,13 +790,18 @@ function App() {
     const observer = new ResizeObserver(fit);
     observer.observe(viewport);
     observer.observe(main, { box: "border-box" });
+    main.addEventListener("focusin", syncViewport);
+    main.addEventListener("focusout", scheduleSync);
     visual?.addEventListener("resize", scheduleSync);
     visual?.addEventListener("scroll", scheduleSync);
     window.addEventListener("resize", scheduleSync);
     window.addEventListener("pageshow", scheduleSync);
     return () => {
       observer.disconnect();
+      clearTimeout(settleTimer);
       cancelAnimationFrame(frame);
+      main.removeEventListener("focusin", syncViewport);
+      main.removeEventListener("focusout", scheduleSync);
       visual?.removeEventListener("resize", scheduleSync);
       visual?.removeEventListener("scroll", scheduleSync);
       window.removeEventListener("resize", scheduleSync);
